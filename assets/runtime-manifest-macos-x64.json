@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "components": [
+    {
+      "id": "platform-tools",
+      "title": "Android SDK Platform-Tools (adb)",
+      "url": "https://dl.google.com/android/repository/platform-tools_r37.0.4-darwin.zip",
+      "sha1": "d3a7b6bec229a1f6d4a820ca5b22eefbafdeb08f",
+      "size": 16602139,
+      "dest": "",
+      "probe": "platform-tools/adb"
+    },
+    {
+      "id": "emulator",
+      "title": "Android Emulator 37.4.5",
+      "url": "https://dl.google.com/android/repository/emulator-darwin_x64-17302827.zip",
+      "sha1": "27653cce0924fc91fe57ad81b0df3c1dcf5e7826",
+      "size": 491159281,
+      "dest": "",
+      "probe": "emulator/emulator"
+    },
+    {
+      "id": "system-image",
+      "title": "System image Android 17 / API 37.2 (Google APIs, x86_64)",
+      "url": "https://dl.google.com/android/repository/sys-img/google_apis/x86_64-37.2_r08.zip",
+      "sha1": "3bb0633af633263a067acfcb31ddc957bdea7656",
+      "size": 2509408975,
+      "dest": "system-images/android-37.2/google_apis",
+      "probe": "x86_64/system.img"
+    }
+  ]
+}

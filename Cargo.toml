@@ -1,0 +1,52 @@
+[package]
+name = "tinyxdroid"
+version = "0.5.0"
+edition = "2021"
+description = "TinyXDroid — run Android apps (.apk) on Windows and macOS with one lightweight app"
+license = "GPL-3.0-only"
+default-run = "tinyxdroid"
+
+[[bin]]
+name = "tinyxdroid"
+path = "src/main.rs"
+
+[features]
+default = ["gui"]
+gui = ["dep:eframe", "dep:rfd"]
+
+[dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# IMPORTANT: ureq 2.x uses no TLS backend by default unless the "tls" feature
+# (rustls) is enabled, so HTTPS fails with "no TLS backend is configured"
+# (v0.1.0 bug). Use native-tls (schannel on Windows, Security framework on
+# macOS) and install its connector explicitly via AgentBuilder::tls_connector
+# in bootstrap.rs.
+ureq = { version = "2.12", default-features = false, features = ["native-tls"] }
+native-tls = "0.2"
+sha1 = "0.10"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+# GUI (optional so the core can be tested on Linux without graphics dependencies)
+eframe = { version = "0.31", optional = true, default-features = false, features = ["glow", "default_fonts", "x11"] }
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+rfd = { version = "0.15", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_System_Console",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Threading",
+] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"
