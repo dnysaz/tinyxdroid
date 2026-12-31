@@ -3,6 +3,10 @@
 //! Emulator menemukan AVD lewat `ANDROID_AVD_HOME`:
 //! - `avd/tinyxdroid.ini`   → menunjuk ke folder `.avd`
 //! - `avd/tinyxdroid.avd/config.ini` → konfigurasi perangkat keras
+//!
+//! Profil perangkat keras menyesuaikan RAM host: laptop 8 GB otomatis memakai
+//! mode hemat (guest RAM 2 GB, 2 core, layar 720x1280, kamera/audio input mati)
+//! agar emulator tetap bisa jalan tanpa menghabiskan RAM host.
 
 use std::fs;
 use std::path::Path;
@@ -11,14 +15,114 @@ use anyhow::{Context, Result};
 
 use crate::paths::{Paths, AVD_NAME, SYSTEM_IMAGE_API};
 
+const GIB: u64 = 1024 * 1024 * 1024;
+
+/// Profil perangkat keras AVD yang dipilih dari RAM host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AvdProfile {
+    pub host_ram_mb: Option<u32>,
+    pub guest_ram_mb: u32,
+    pub cores: u32,
+    pub lcd_width: u32,
+    pub lcd_height: u32,
+    pub lcd_density: u32,
+    pub cameras: bool,
+    pub audio_input: bool,
+    pub low_memory: bool,
+}
+
+/// Total RAM host dalam byte, atau `None` bila tidak bisa dideteksi.
+pub fn host_ram_bytes() -> Option<u64> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::SystemInformation::{
+            GlobalMemoryStatusEx, MEMORYSTATUSEX,
+        };
+        unsafe {
+            let mut status: MEMORYSTATUSEX = std::mem::zeroed();
+            status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+            if GlobalMemoryStatusEx(&mut status) != 0 {
+                Some(status.ullTotalPhys)
+            } else {
+                None
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let out = std::process::Command::new("sysctl")
+            .args(["-n", "hw.memsize"])
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let text = fs::read_to_string("/proc/meminfo").ok()?;
+        let line = text.lines().find(|l| l.starts_with("MemTotal:"))?;
+        let kb: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+        Some(kb * 1024)
+    }
+}
+
+/// Hitung profil AVD dari total RAM host dan jumlah CPU.
+///
+/// - Host ≤ 9 GiB (laptop 8 GB): mode hemat — 2048 MB guest RAM, 2 core,
+///   720x1280 @ 320 dpi, kamera dan audio input mati.
+/// - Host ≤ 13 GiB (laptop 12 GB): 3072 MB guest RAM.
+/// - Host lebih besar: 4096 MB guest RAM, 1080x1920 @ 420 dpi.
+/// - RAM tidak diketahui: mode hemat agar aman.
+pub fn profile_for(host_ram_bytes: Option<u64>, cpus: usize) -> AvdProfile {
+    let host_ram_mb = host_ram_bytes.map(|b| (b / (1024 * 1024)) as u32);
+    let low_memory = host_ram_bytes.map_or(true, |b| b <= 9 * GIB);
+    let guest_ram_mb = if low_memory {
+        2048
+    } else if host_ram_bytes.is_some_and(|b| b <= 13 * GIB) {
+        3072
+    } else {
+        4096
+    };
+    let base_cores = cpus.clamp(2, 4) as u32;
+    let cores = if low_memory {
+        base_cores.min(2)
+    } else {
+        base_cores
+    };
+    let (lcd_width, lcd_height, lcd_density) = if low_memory {
+        (720, 1280, 320)
+    } else {
+        (1080, 1920, 420)
+    };
+    AvdProfile {
+        host_ram_mb,
+        guest_ram_mb,
+        cores,
+        lcd_width,
+        lcd_height,
+        lcd_density,
+        cameras: !low_memory,
+        audio_input: !low_memory,
+        low_memory,
+    }
+}
+
+/// Profil yang aktif untuk mesin ini.
+pub fn active_profile() -> AvdProfile {
+    let cpus = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
+    profile_for(host_ram_bytes(), cpus)
+}
+
 /// Isi `config.ini` AVD. Dipisah supaya gampang dites.
 pub fn config_ini(paths: &Paths) -> String {
-    // Sengaja netral: virtualisasi (WHPX/AEHD) ditangani emulator di host.
-    let cores = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(4)
-        .clamp(2, 4);
+    let profile = active_profile();
     let sysdir = format!("{}/", paths.system_image_rel());
+    let camera_back = if profile.cameras { "virtualscene" } else { "none" };
+    let camera_front = if profile.cameras { "emulated" } else { "none" };
 
     format!(
         "AvdId={AVD_NAME}\n\
@@ -33,10 +137,10 @@ pub fn config_ini(paths: &Paths) -> String {
          fastboot.forceFastBoot=yes\n\
          hw.accelerometer=yes\n\
          hw.arc=false\n\
-         hw.audioInput=yes\n\
+         hw.audioInput={audio}\n\
          hw.battery=yes\n\
-         hw.camera.back=virtualscene\n\
-         hw.camera.front=emulated\n\
+         hw.camera.back={camera_back}\n\
+         hw.camera.front={camera_front}\n\
          hw.cpu.arch={abi}\n\
          hw.cpu.ncore={cores}\n\
          hw.dPad=no\n\
@@ -44,11 +148,11 @@ pub fn config_ini(paths: &Paths) -> String {
          hw.gpu.enabled=yes\n\
          hw.gpu.mode=auto\n\
          hw.keyboard=yes\n\
-         hw.lcd.density=420\n\
-         hw.lcd.height=1920\n\
-         hw.lcd.width=1080\n\
+         hw.lcd.density={density}\n\
+         hw.lcd.height={height}\n\
+         hw.lcd.width={width}\n\
          hw.mainKeys=no\n\
-         hw.ramSize=4096\n\
+         hw.ramSize={ram}\n\
          hw.sdCard=yes\n\
          hw.sensors.orientation=yes\n\
          hw.sensors.proximity=yes\n\
@@ -58,7 +162,7 @@ pub fn config_ini(paths: &Paths) -> String {
          runtime.network.speed=full\n\
          showDeviceFrame=no\n\
          skin.dynamic=yes\n\
-         skin.name=1080x1920\n\
+         skin.name={width}x{height}\n\
          skin.path=_no_skin\n\
          tag.display=Google APIs\n\
          tag.id={tag}\n\
@@ -66,7 +170,14 @@ pub fn config_ini(paths: &Paths) -> String {
         abi = crate::paths::SYSTEM_IMAGE_ABI,
         tag = crate::paths::SYSTEM_IMAGE_TAG,
         sysdir = sysdir,
-        cores = cores,
+        audio = if profile.audio_input { "yes" } else { "no" },
+        camera_back = camera_back,
+        camera_front = camera_front,
+        cores = profile.cores,
+        density = profile.lcd_density,
+        width = profile.lcd_width,
+        height = profile.lcd_height,
+        ram = profile.guest_ram_mb,
     )
 }
 
@@ -129,6 +240,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn low_memory_profile_fits_8gb_host() {
+        let p = profile_for(Some(8 * GIB), 8);
+        assert!(p.low_memory);
+        assert_eq!(p.guest_ram_mb, 2048);
+        assert_eq!(p.cores, 2);
+        assert_eq!((p.lcd_width, p.lcd_height, p.lcd_density), (720, 1280, 320));
+        assert!(!p.cameras && !p.audio_input);
+    }
+
+    #[test]
+    fn standard_profile_used_on_large_hosts() {
+        let p = profile_for(Some(16 * GIB), 8);
+        assert!(!p.low_memory);
+        assert_eq!(p.guest_ram_mb, 4096);
+        assert_eq!(p.cores, 4);
+        assert_eq!((p.lcd_width, p.lcd_height, p.lcd_density), (1080, 1920, 420));
+        assert!(p.cameras && p.audio_input);
+
+        let mid = profile_for(Some(12 * GIB), 4);
+        assert!(!mid.low_memory);
+        assert_eq!(mid.guest_ram_mb, 3072);
+    }
+
+    #[test]
+    fn unknown_host_memory_defaults_to_low_memory() {
+        let p = profile_for(None, 4);
+        assert!(p.low_memory);
+        assert_eq!(p.guest_ram_mb, 2048);
+    }
+
+    #[test]
     fn config_contains_required_keys() {
         let p = Paths::with_root("/tmp/txd");
         let cfg = config_ini(&p);
@@ -142,6 +284,9 @@ mod tests {
         let cores_line = cfg.lines().find(|l| l.starts_with("hw.cpu.ncore=")).unwrap();
         let cores: u32 = cores_line.trim_start_matches("hw.cpu.ncore=").parse().unwrap();
         assert!((2..=4).contains(&cores));
+        let ram_line = cfg.lines().find(|l| l.starts_with("hw.ramSize=")).unwrap();
+        let ram: u32 = ram_line.trim_start_matches("hw.ramSize=").parse().unwrap();
+        assert!((1536..=4096).contains(&ram));
     }
 
     #[test]

@@ -10,8 +10,8 @@ TinyXDroid is a small Rust launcher and orchestrator built on the official
 Hypervisor.framework on macOS) and the **Google APIs x86_64/arm64 Android 17 /
 API 37.2** system image.
 
-> **Status (v0.5.0):** Phase 0 is complete. The core has 40 passing tests and
-> the GUI has 43 passing tests (3 network/runtime tests are ignored by default).
+> **Status (v0.5.1):** Phase 0 is complete. The core has 43 passing tests and
+> the GUI has 46 passing tests (3 network/runtime tests are ignored by default).
 > `tinyxdroid.exe` is a PE32+ x64 GUI binary (about 4.5 MB) cross-compiled from
 > Linux with `cargo-xwin`. The macOS builds are produced by GitHub Actions for
 > Intel (`x86_64`) and Apple Silicon (`arm64`) and shipped as two separate DMGs.
@@ -30,7 +30,10 @@ API 37.2** system image.
 > DMGs, app bundle, per-architecture runtime manifests, LaunchServices `.apk`
 > association, uninstaller, executable permissions on zip extraction, and DMG
 > self-updates; v0.5.0 switches the project to **GPL-3.0-only**, translates all
-> public documentation and release notes to English, and removes the PRD.
+> public documentation and release notes to English, and removes the PRD;
+> v0.5.1 adds automatic **low-memory mode** for 8 GB laptops (2 GB guest RAM,
+> 2 CPU cores, 720x1280 display, cameras and audio input off, audio disabled)
+> so the emulator can start without exhausting host memory.
 
 ---
 
@@ -122,6 +125,11 @@ to move the runtime folder on either platform.
   or fails to start.
 - Host RAM ≥ 8 GB (16 GB recommended), free disk space ≥ 12 GB (about 10 GB
   extracted runtime; about 3 GB download).
+- **Low-memory mode (automatic):** on an 8 GB host (≤ 9 GiB detected), the AVD
+  uses 2048 MB guest RAM, 2 CPU cores, a 720x1280 @ 320 dpi display, no cameras,
+  no audio input, and the emulator runs with `-no-audio`. Hosts with 10–13 GiB
+  use 3072 MB guest RAM; larger hosts use the full 4096 MB and 1080x1920 profile.
+  The log shows `Low-memory mode: host RAM is ...` when this profile is active.
 - An internet connection on first run for the ~3 GB runtime (resumable).
   Updating from a v0.1.x install re-downloads components and resets AVD data.
 - The latest Android 17 image is 64-bit only (`x86_64` on Windows/Intel Mac,
@@ -302,7 +310,8 @@ cargo test --no-default-features https_download -- --ignored --nocapture
   v0.3.0–v0.3.4 added the Windows installer and fixed the wizard layout and
   scrolling. v0.4.0 added macOS Intel and Apple Silicon DMG installers.
   v0.5.0 relicensed the project under GPL-3.0-only and translated all public
-  documentation and release notes to English.
+  documentation and release notes to English. v0.5.1 adds automatic low-memory
+  mode so TinyXDroid can run on 8 GB laptops with a lighter Android profile.
 - **Phase 1 (in progress):** end-to-end testing on real Windows (WHPX/AEHD,
   runtime download, Android 17 boot, Open with `.apk`, window focus) and macOS
   (Hypervisor.framework, runtime download, APK launch), plus common APKs and one

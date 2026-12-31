@@ -118,6 +118,31 @@ impl<'a> Engine<'a> {
         avd::ensure_avd(self.paths)?;
         fs::create_dir_all(self.paths.logs())?;
 
+        let profile = avd::active_profile();
+        let host_desc = profile
+            .host_ram_mb
+            .map(|mb| format!("{:.1} GB", mb as f32 / 1024.0))
+            .unwrap_or_else(|| "unknown".to_string());
+        if profile.low_memory {
+            reporter.log(format!(
+                "Low-memory mode: host RAM is {host_desc}. Using {} MB guest RAM, {} CPU cores, {}x{} @ {} dpi; cameras and audio input are off.",
+                profile.guest_ram_mb,
+                profile.cores,
+                profile.lcd_width,
+                profile.lcd_height,
+                profile.lcd_density
+            ));
+        } else {
+            reporter.log(format!(
+                "Device profile: host RAM is {host_desc}; using {} MB guest RAM, {} CPU cores, {}x{} @ {} dpi.",
+                profile.guest_ram_mb,
+                profile.cores,
+                profile.lcd_width,
+                profile.lcd_height,
+                profile.lcd_density
+            ));
+        }
+
         // Diagnostik akselerasi hardware: penyebab paling umum boot sangat lambat.
         match check_accel(&self.paths.emulator()) {
             Some(info) if info.ok => {
@@ -164,12 +189,19 @@ impl<'a> Engine<'a> {
             .arg(EMULATOR_PORT.to_string())
             .arg("-gpu")
             .arg("auto")
+            .arg("-memory")
+            .arg(profile.guest_ram_mb.to_string())
+            .arg("-cores")
+            .arg(profile.cores.to_string())
             .arg("-no-boot-anim")
             .arg("-no-metrics")
             .arg("-netdelay")
             .arg("none")
             .arg("-netspeed")
             .arg("full");
+        if profile.low_memory {
+            cmd.arg("-no-audio");
+        }
         cmd.current_dir(&self.paths.root)
             .env("ANDROID_SDK_ROOT", &self.paths.root)
             .env("ANDROID_HOME", &self.paths.root)
