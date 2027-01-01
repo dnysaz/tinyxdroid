@@ -4,9 +4,9 @@
 //! - `avd/tinyxdroid.ini`   → menunjuk ke folder `.avd`
 //! - `avd/tinyxdroid.avd/config.ini` → konfigurasi perangkat keras
 //!
-//! Profil perangkat keras menyesuaikan RAM host: laptop 8 GB otomatis memakai
-//! mode hemat (guest RAM 2 GB, 2 core, layar 720x1280, kamera/audio input mati)
-//! agar emulator tetap bisa jalan tanpa menghabiskan RAM host.
+//! Profil perangkat keras dioptimalkan untuk boot & render yang cepat: layar
+//! 720x1280 @ 320 dpi, kamera dan audio mati, dan RAM guest menyesuaikan RAM
+//! host (2 GB pada laptop 8 GB, 3 GB pada host lebih besar).
 
 use std::fs;
 use std::path::Path;
@@ -26,8 +26,6 @@ pub struct AvdProfile {
     pub lcd_width: u32,
     pub lcd_height: u32,
     pub lcd_density: u32,
-    pub cameras: bool,
-    pub audio_input: bool,
     pub low_memory: bool,
 }
 
@@ -68,43 +66,31 @@ pub fn host_ram_bytes() -> Option<u64> {
     }
 }
 
-/// Hitung profil AVD dari total RAM host dan jumlah CPU.
+/// Hitung profil AVD ringan dari total RAM host dan jumlah CPU.
 ///
-/// - Host ≤ 9 GiB (laptop 8 GB): mode hemat — 2048 MB guest RAM, 2 core,
-///   720x1280 @ 320 dpi, kamera dan audio input mati.
-/// - Host ≤ 13 GiB (laptop 12 GB): 3072 MB guest RAM.
-/// - Host lebih besar: 4096 MB guest RAM, 1080x1920 @ 420 dpi.
-/// - RAM tidak diketahui: mode hemat agar aman.
+/// Layar 720x1280 @ 320 dpi dipakai untuk semua host: ~2x lebih sedikit piksel
+/// yang dirender daripada 1080x1920 @ 420 dpi, jadi boot dan UI jauh lebih
+/// responsif. Kamera (virtualscene/emulated) dan audio selalu mati karena
+/// virtualscene camera memakan CPU/GPU cukup besar.
+///
+/// - Host ≤ 9 GiB (laptop 8 GB) atau RAM tidak terdeteksi: 2048 MB, 2 core.
+/// - Host lebih besar: 3072 MB, hingga 4 core.
 pub fn profile_for(host_ram_bytes: Option<u64>, cpus: usize) -> AvdProfile {
     let host_ram_mb = host_ram_bytes.map(|b| (b / (1024 * 1024)) as u32);
     let low_memory = host_ram_bytes.map_or(true, |b| b <= 9 * GIB);
-    let guest_ram_mb = if low_memory {
-        2048
-    } else if host_ram_bytes.is_some_and(|b| b <= 13 * GIB) {
-        3072
-    } else {
-        4096
-    };
-    let base_cores = cpus.clamp(2, 4) as u32;
+    let guest_ram_mb = if low_memory { 2048 } else { 3072 };
     let cores = if low_memory {
-        base_cores.min(2)
+        2
     } else {
-        base_cores
-    };
-    let (lcd_width, lcd_height, lcd_density) = if low_memory {
-        (720, 1280, 320)
-    } else {
-        (1080, 1920, 420)
+        cpus.clamp(2, 4) as u32
     };
     AvdProfile {
         host_ram_mb,
         guest_ram_mb,
         cores,
-        lcd_width,
-        lcd_height,
-        lcd_density,
-        cameras: !low_memory,
-        audio_input: !low_memory,
+        lcd_width: 720,
+        lcd_height: 1280,
+        lcd_density: 320,
         low_memory,
     }
 }
@@ -121,13 +107,11 @@ pub fn active_profile() -> AvdProfile {
 pub fn config_ini(paths: &Paths) -> String {
     let profile = active_profile();
     let sysdir = format!("{}/", paths.system_image_rel());
-    let camera_back = if profile.cameras { "virtualscene" } else { "none" };
-    let camera_front = if profile.cameras { "emulated" } else { "none" };
 
     format!(
         "AvdId={AVD_NAME}\n\
          PlayStore.enabled=false\n\
-         abi.type={abi}\n\
+         abi.type={cpu_arch}\n\
          avd.ini.displayname=TinyXDroid\n\
          avd.ini.encoding=UTF-8\n\
          disk.dataPartition.size=6G\n\
@@ -137,11 +121,11 @@ pub fn config_ini(paths: &Paths) -> String {
          fastboot.forceFastBoot=yes\n\
          hw.accelerometer=yes\n\
          hw.arc=false\n\
-         hw.audioInput={audio}\n\
+         hw.audioInput=no\n\
          hw.battery=yes\n\
-         hw.camera.back={camera_back}\n\
-         hw.camera.front={camera_front}\n\
-         hw.cpu.arch={abi}\n\
+         hw.camera.back=none\n\
+         hw.camera.front=none\n\
+         hw.cpu.arch={cpu_arch}\n\
          hw.cpu.ncore={cores}\n\
          hw.dPad=no\n\
          hw.gps=yes\n\
@@ -167,12 +151,9 @@ pub fn config_ini(paths: &Paths) -> String {
          tag.display=Google APIs\n\
          tag.id={tag}\n\
          vm.heapSize=256\n",
-        abi = crate::paths::SYSTEM_IMAGE_ABI,
+        cpu_arch = crate::paths::AVD_CPU_ARCH,
         tag = crate::paths::SYSTEM_IMAGE_TAG,
         sysdir = sysdir,
-        audio = if profile.audio_input { "yes" } else { "no" },
-        camera_back = camera_back,
-        camera_front = camera_front,
         cores = profile.cores,
         density = profile.lcd_density,
         width = profile.lcd_width,
@@ -246,21 +227,29 @@ mod tests {
         assert_eq!(p.guest_ram_mb, 2048);
         assert_eq!(p.cores, 2);
         assert_eq!((p.lcd_width, p.lcd_height, p.lcd_density), (720, 1280, 320));
-        assert!(!p.cameras && !p.audio_input);
     }
 
     #[test]
-    fn standard_profile_used_on_large_hosts() {
+    fn lightweight_profile_used_on_large_hosts() {
         let p = profile_for(Some(16 * GIB), 8);
         assert!(!p.low_memory);
-        assert_eq!(p.guest_ram_mb, 4096);
+        assert_eq!(p.guest_ram_mb, 3072);
         assert_eq!(p.cores, 4);
-        assert_eq!((p.lcd_width, p.lcd_height, p.lcd_density), (1080, 1920, 420));
-        assert!(p.cameras && p.audio_input);
+        assert_eq!((p.lcd_width, p.lcd_height, p.lcd_density), (720, 1280, 320));
 
         let mid = profile_for(Some(12 * GIB), 4);
         assert!(!mid.low_memory);
         assert_eq!(mid.guest_ram_mb, 3072);
+        assert_eq!((mid.lcd_width, mid.lcd_height, mid.lcd_density), (720, 1280, 320));
+    }
+
+    #[test]
+    fn config_disables_heavy_devices() {
+        let p = Paths::with_root("/tmp/txd");
+        let cfg = config_ini(&p);
+        assert!(cfg.contains("hw.camera.back=none\n"));
+        assert!(cfg.contains("hw.camera.front=none\n"));
+        assert!(cfg.contains("hw.audioInput=no\n"));
     }
 
     #[test]
@@ -275,9 +264,12 @@ mod tests {
         let p = Paths::with_root("/tmp/txd");
         let cfg = config_ini(&p);
         assert!(cfg.contains("AvdId=tinyxdroid\n"));
-        assert!(cfg.contains("abi.type=x86_64\n"));
-        assert!(cfg.contains("hw.cpu.arch=x86_64\n"));
-        assert!(cfg.contains("image.sysdir.1=system-images/android-37.2/google_apis/x86_64/\n"));
+        assert!(cfg.contains(&format!("abi.type={}\n", crate::paths::AVD_CPU_ARCH)));
+        assert!(cfg.contains(&format!("hw.cpu.arch={}\n", crate::paths::AVD_CPU_ARCH)));
+        assert!(cfg.contains(&format!(
+            "image.sysdir.1=system-images/android-37.2/google_apis/{}/\n",
+            crate::paths::SYSTEM_IMAGE_ABI
+        )));
         assert!(cfg.contains("tag.id=google_apis\n"));
         assert!(cfg.contains("hw.gpu.enabled=yes\n"));
         assert!(cfg.contains("fastboot.forceFastBoot=yes\n"));
@@ -287,6 +279,24 @@ mod tests {
         let ram_line = cfg.lines().find(|l| l.starts_with("hw.ramSize=")).unwrap();
         let ram: u32 = ram_line.trim_start_matches("hw.ramSize=").parse().unwrap();
         assert!((1536..=4096).contains(&ram));
+    }
+
+    #[test]
+    fn cpu_arch_is_qemu2_compatible_while_sysdir_uses_abi() {
+        let p = Paths::with_root("/tmp/txd");
+        let cfg = config_ini(&p);
+        assert!(matches!(crate::paths::AVD_CPU_ARCH, "arm64" | "x86_64"));
+        assert!(!cfg.contains("abi.type=arm64-v8a\n"));
+        assert!(!cfg.contains("hw.cpu.arch=arm64-v8a\n"));
+
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        {
+            assert_eq!(crate::paths::SYSTEM_IMAGE_ABI, "arm64-v8a");
+            assert_eq!(crate::paths::AVD_CPU_ARCH, "arm64");
+            assert!(cfg.contains("abi.type=arm64\n"));
+            assert!(cfg.contains("hw.cpu.arch=arm64\n"));
+            assert!(cfg.contains("image.sysdir.1=system-images/android-37.2/google_apis/arm64-v8a/\n"));
+        }
     }
 
     #[test]
@@ -335,7 +345,10 @@ mod tests {
         assert!(!p.avd_dir().join("userdata-qemu.img").exists());
         assert!(!p.avd_dir().join("snapshots").exists());
         let cfg = fs::read_to_string(p.avd_config()).unwrap();
-        assert!(cfg.contains("image.sysdir.1=system-images/android-37.2/google_apis/x86_64/\n"));
+        assert!(cfg.contains(&format!(
+            "image.sysdir.1=system-images/android-37.2/google_apis/{}/\n",
+            crate::paths::SYSTEM_IMAGE_ABI
+        )));
         let ini = fs::read_to_string(p.avd_ini()).unwrap();
         assert!(ini.contains("target=android-37.2\n"));
         let _ = fs::remove_dir_all(&dir);

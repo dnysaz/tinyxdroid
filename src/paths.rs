@@ -17,6 +17,15 @@ pub const SYSTEM_IMAGE_ABI: &str = "arm64-v8a";
 #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
 pub const SYSTEM_IMAGE_ABI: &str = "x86_64";
 
+/// Nilai `abi.type` / `hw.cpu.arch` di `config.ini` yang diterima launcher
+/// Android Emulator. Berbeda dengan nama folder/ABI system image: untuk image
+/// `arm64-v8a`, emulator mengharapkan `arm64` — `arm64-v8a` ditolak dengan
+/// `FATAL | CPU Architecture 'arm64-v8a' is not supported by the QEMU2 emulator`.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub const AVD_CPU_ARCH: &str = "arm64";
+#[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+pub const AVD_CPU_ARCH: &str = "x86_64";
+
 #[derive(Clone, Debug)]
 pub struct Paths {
     pub root: PathBuf,
@@ -168,7 +177,7 @@ mod tests {
         assert_eq!(p.avd_dir(), PathBuf::from("/tmp/txd/avd/tinyxdroid.avd"));
         assert_eq!(
             p.system_image_rel(),
-            "system-images/android-37.2/google_apis/x86_64"
+            format!("system-images/android-37.2/google_apis/{SYSTEM_IMAGE_ABI}")
         );
         assert!(!p.runtime_installed());
     }

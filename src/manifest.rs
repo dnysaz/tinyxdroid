@@ -106,7 +106,7 @@ mod tests {
         assert_eq!(m.components.len(), 3);
         let ids: Vec<_> = m.components.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(ids, ["platform-tools", "emulator", "system-image"]);
-        assert!(m.total_size() > 2_900_000_000);
+        assert!(m.total_size() > 2_500_000_000);
     }
 
     #[test]
@@ -139,13 +139,26 @@ mod tests {
     fn component_paths() {
         let m = RuntimeManifest::embedded().unwrap();
         let pt = &m.components[0];
-        assert_eq!(pt.file_name(), "platform-tools_r37.0.4-win.zip");
-        assert!(pt.probe_path(Path::new("/r")).ends_with("platform-tools/adb.exe"));
         let sys = &m.components[2];
-        assert_eq!(sys.file_name(), "x86_64-37.2_r08.zip");
-        assert!(sys
-            .probe_path(Path::new("/r"))
-            .ends_with("system-images/android-37.2/google_apis/x86_64/system.img"));
+        #[cfg(not(target_os = "macos"))]
+        {
+            assert_eq!(pt.file_name(), "platform-tools_r37.0.4-win.zip");
+            assert!(pt.probe_path(Path::new("/r")).ends_with("platform-tools/adb.exe"));
+            assert_eq!(sys.file_name(), "x86_64-37.2_r08.zip");
+            assert!(sys
+                .probe_path(Path::new("/r"))
+                .ends_with("system-images/android-37.2/google_apis/x86_64/system.img"));
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let abi = crate::paths::SYSTEM_IMAGE_ABI;
+            assert_eq!(pt.file_name(), "platform-tools_r37.0.4-darwin.zip");
+            assert!(pt.probe_path(Path::new("/r")).ends_with("platform-tools/adb"));
+            assert_eq!(sys.file_name(), format!("{abi}-37.2_r08.zip"));
+            assert!(sys.probe_path(Path::new("/r")).ends_with(&format!(
+                "system-images/android-37.2/google_apis/{abi}/system.img"
+            )));
+        }
         assert!(sys.fingerprint().contains(&sys.sha1));
     }
 

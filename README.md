@@ -34,6 +34,12 @@ API 37.2** system image.
 > v0.5.1 adds automatic **low-memory mode** for 8 GB laptops (2 GB guest RAM,
 > 2 CPU cores, 720x1280 display, cameras and audio input off, audio disabled)
 > so the emulator can start without exhausting host memory.
+>
+> Unreleased: fixes Apple Silicon launch (`arm64-v8a` ABI config is rejected by
+> the QEMU2 launcher — `abi.type`/`hw.cpu.arch` must be `arm64`) and makes the
+> default profile lighter (720x1280 @ 320 dpi, 3 GB guest RAM, cameras and
+> audio always off) so Android boots and renders faster. Emulator spawn now
+> fails fast when the process exits early instead of waiting for the timeout.
 
 ---
 
@@ -125,11 +131,12 @@ to move the runtime folder on either platform.
   or fails to start.
 - Host RAM ≥ 8 GB (16 GB recommended), free disk space ≥ 12 GB (about 10 GB
   extracted runtime; about 3 GB download).
-- **Low-memory mode (automatic):** on an 8 GB host (≤ 9 GiB detected), the AVD
-  uses 2048 MB guest RAM, 2 CPU cores, a 720x1280 @ 320 dpi display, no cameras,
-  no audio input, and the emulator runs with `-no-audio`. Hosts with 10–13 GiB
-  use 3072 MB guest RAM; larger hosts use the full 4096 MB and 1080x1920 profile.
-  The log shows `Low-memory mode: host RAM is ...` when this profile is active.
+- **Lightweight profile (default):** the AVD uses a 720x1280 @ 320 dpi display
+  with cameras and audio off, and the emulator always runs with `-no-audio` so
+  boot and UI rendering are fast on any host. Hosts with ≤ 9 GiB RAM (8 GB
+  laptops) or undetected RAM use **low-memory mode**: 2048 MB guest RAM and 2 CPU
+  cores; larger hosts use 3072 MB guest RAM and up to 4 CPU cores. The log shows
+  `Low-memory mode:` or `Lightweight profile:` with the active numbers.
 - An internet connection on first run for the ~3 GB runtime (resumable).
   Updating from a v0.1.x install re-downloads components and resets AVD data.
 - The latest Android 17 image is 64-bit only (`x86_64` on Windows/Intel Mac,

@@ -15,10 +15,11 @@ use crate::paths::{Paths, AVD_NAME};
 use crate::report::{EngineStatus, Reporter};
 use crate::util::{file_name_lossy, first_line, hidden_command};
 
-/// Timeout menunggu emulator terdaftar di `adb devices`.
-pub const EMULATOR_SPAWN_TIMEOUT: Duration = Duration::from_secs(90);
+/// Timeout menunggu emulator terdaftar di `adb devices` (cold boot bisa
+/// 1–4 menit di mesin lambat).
+pub const EMULATOR_SPAWN_TIMEOUT: Duration = Duration::from_secs(240);
 /// Timeout menunggu emulator online (`device`).
-pub const DEVICE_ONLINE_TIMEOUT: Duration = Duration::from_secs(90);
+pub const DEVICE_ONLINE_TIMEOUT: Duration = Duration::from_secs(180);
 /// Timeout menunggu `sys.boot_completed=1` (boot pertama bisa 1–3 menit).
 pub const BOOT_TIMEOUT: Duration = Duration::from_secs(420);
 /// Port console emulator pertama yang kita coba.
@@ -125,7 +126,7 @@ impl<'a> Engine<'a> {
             .unwrap_or_else(|| "unknown".to_string());
         if profile.low_memory {
             reporter.log(format!(
-                "Low-memory mode: host RAM is {host_desc}. Using {} MB guest RAM, {} CPU cores, {}x{} @ {} dpi; cameras and audio input are off.",
+                "Low-memory mode: host RAM is {host_desc}. Using {} MB guest RAM, {} CPU cores, {}x{} @ {} dpi; cameras and audio are off.",
                 profile.guest_ram_mb,
                 profile.cores,
                 profile.lcd_width,
@@ -134,7 +135,7 @@ impl<'a> Engine<'a> {
             ));
         } else {
             reporter.log(format!(
-                "Device profile: host RAM is {host_desc}; using {} MB guest RAM, {} CPU cores, {}x{} @ {} dpi.",
+                "Lightweight profile: host RAM is {host_desc}; using {} MB guest RAM, {} CPU cores, {}x{} @ {} dpi; cameras and audio are off.",
                 profile.guest_ram_mb,
                 profile.cores,
                 profile.lcd_width,
@@ -198,10 +199,8 @@ impl<'a> Engine<'a> {
             .arg("-netdelay")
             .arg("none")
             .arg("-netspeed")
-            .arg("full");
-        if profile.low_memory {
-            cmd.arg("-no-audio");
-        }
+            .arg("full")
+            .arg("-no-audio");
         cmd.current_dir(&self.paths.root)
             .env("ANDROID_SDK_ROOT", &self.paths.root)
             .env("ANDROID_HOME", &self.paths.root)
@@ -233,18 +232,25 @@ impl<'a> Engine<'a> {
         }
 
         reporter.log("Starting the Android emulator (first start can take 1–3 minutes)...");
-        let child = cmd.spawn().context("failed to start the emulator")?;
+        let mut child = cmd.spawn().context("failed to start the emulator")?;
         reporter.log(format!(
             "Emulator started (PID {}). Log: {}",
             child.id(),
             self.paths.emulator_log().display()
         ));
-        drop(child);
 
         let expected_serial = format!("emulator-{EMULATOR_PORT}");
         let start = Instant::now();
         let mut last_progress = Instant::now() - Duration::from_secs(60);
         loop {
+            // Gagal cepat bila emulator langsung keluar (mis. konfigurasi AVD
+            // ditolak) daripada menunggu timeout tanpa guna.
+            if let Ok(Some(status)) = child.try_wait() {
+                bail!(
+                    "emulator exited early ({status}) before appearing in adb. Check the log: {}",
+                    self.paths.emulator_log().display()
+                );
+            }
             if let Ok(devices) = Adb::new(self.paths).devices() {
                 if let Some(d) = devices.iter().find(|d| d.serial == expected_serial) {
                     reporter.log(format!("Emulator detected in adb: {} ({})", d.serial, d.state));
