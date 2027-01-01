@@ -15,12 +15,12 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "TinyXDroid"
       VALUE "FileDescription", "TinyXDroid - Run Android apps (.apk) on Windows and macOS"
-      VALUE "FileVersion", "0.5.1"
+      VALUE "FileVersion", "0.5.2"
       VALUE "InternalName", "tinyxdroid"
       VALUE "LegalCopyright", "GPL-3.0-only"
       VALUE "OriginalFilename", "tinyxdroid.exe"
       VALUE "ProductName", "TinyXDroid"
-      VALUE "ProductVersion", "0.5.1"
+      VALUE "ProductVersion", "0.5.2"
     END
   END
   BLOCK "VarFileInfo"

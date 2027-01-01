@@ -10,8 +10,8 @@ TinyXDroid is a small Rust launcher and orchestrator built on the official
 Hypervisor.framework on macOS) and the **Google APIs x86_64/arm64 Android 17 /
 API 37.2** system image.
 
-> **Status (v0.5.1):** Phase 0 is complete. The core has 43 passing tests and
-> the GUI has 46 passing tests (3 network/runtime tests are ignored by default).
+> **Status (v0.5.2):** Phase 0 is complete. The core has 48 passing tests
+> (3 network/runtime tests are ignored by default).
 > `tinyxdroid.exe` is a PE32+ x64 GUI binary (about 4.5 MB) cross-compiled from
 > Linux with `cargo-xwin`. The macOS builds are produced by GitHub Actions for
 > Intel (`x86_64`) and Apple Silicon (`arm64`) and shipped as two separate DMGs.
@@ -33,10 +33,9 @@ API 37.2** system image.
 > public documentation and release notes to English, and removes the PRD;
 > v0.5.1 adds automatic **low-memory mode** for 8 GB laptops (2 GB guest RAM,
 > 2 CPU cores, 720x1280 display, cameras and audio input off, audio disabled)
-> so the emulator can start without exhausting host memory.
->
-> Unreleased: fixes Apple Silicon launch (`arm64-v8a` ABI config is rejected by
-> the QEMU2 launcher — `abi.type`/`hw.cpu.arch` must be `arm64`) and makes the
+> so the emulator can start without exhausting host memory;
+> v0.5.2 fixes Apple Silicon launch (`arm64-v8a` ABI config is rejected by the
+> QEMU2 launcher — `abi.type`/`hw.cpu.arch` must be `arm64`) and makes the
 > default profile lighter (720x1280 @ 320 dpi, 3 GB guest RAM, cameras and
 > audio always off) so Android boots and renders faster. Emulator spawn now
 > fails fast when the process exits early instead of waiting for the timeout.
@@ -319,6 +318,8 @@ cargo test --no-default-features https_download -- --ignored --nocapture
   v0.5.0 relicensed the project under GPL-3.0-only and translated all public
   documentation and release notes to English. v0.5.1 adds automatic low-memory
   mode so TinyXDroid can run on 8 GB laptops with a lighter Android profile.
+  v0.5.2 fixes the Apple Silicon emulator launch (`arm64` AVD CPU arch), makes
+  the default profile lighter and faster, and fails fast on emulator crashes.
 - **Phase 1 (in progress):** end-to-end testing on real Windows (WHPX/AEHD,
   runtime download, Android 17 boot, Open with `.apk`, window focus) and macOS
   (Hypervisor.framework, runtime download, APK launch), plus common APKs and one
