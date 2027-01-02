@@ -103,6 +103,29 @@ pub fn active_profile() -> AvdProfile {
     profile_for(host_ram_bytes(), cpus)
 }
 
+/// Mode GPU default untuk emulator.
+///
+/// Di Windows, `auto` bisa memilih renderer software (lavapipe/SwiftShader)
+/// walau GPU host (mis. NVIDIA RTX) tersedia, sehingga boot dan UI sangat
+/// lambat. Paksa `host` agar GPU asli dipakai. Platform lain tetap `auto`.
+pub fn gpu_mode() -> &'static str {
+    if let Ok(value) = std::env::var("TINYXDROID_GPU") {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "host" => return "host",
+            "auto" => return "auto",
+            "software" => return "software",
+            "swiftshader" => return "swiftshader",
+            "swangle" => return "swangle",
+            _ => {}
+        }
+    }
+    if cfg!(windows) {
+        "host"
+    } else {
+        "auto"
+    }
+}
+
 /// Isi `config.ini` AVD. Dipisah supaya gampang dites.
 pub fn config_ini(paths: &Paths) -> String {
     let profile = active_profile();
@@ -130,7 +153,7 @@ pub fn config_ini(paths: &Paths) -> String {
          hw.dPad=no\n\
          hw.gps=yes\n\
          hw.gpu.enabled=yes\n\
-         hw.gpu.mode=auto\n\
+         hw.gpu.mode={gpu_mode}\n\
          hw.keyboard=yes\n\
          hw.lcd.density={density}\n\
          hw.lcd.height={height}\n\
@@ -154,6 +177,7 @@ pub fn config_ini(paths: &Paths) -> String {
         cpu_arch = crate::paths::AVD_CPU_ARCH,
         tag = crate::paths::SYSTEM_IMAGE_TAG,
         sysdir = sysdir,
+        gpu_mode = gpu_mode(),
         cores = profile.cores,
         density = profile.lcd_density,
         width = profile.lcd_width,
@@ -241,6 +265,18 @@ mod tests {
         assert!(!mid.low_memory);
         assert_eq!(mid.guest_ram_mb, 3072);
         assert_eq!((mid.lcd_width, mid.lcd_height, mid.lcd_density), (720, 1280, 320));
+    }
+
+    #[test]
+    fn config_uses_host_gpu_on_windows() {
+        let p = Paths::with_root("/tmp/txd");
+        let cfg = config_ini(&p);
+        if cfg!(windows) {
+            assert!(cfg.contains("hw.gpu.enabled=yes\n"));
+            assert!(cfg.contains("hw.gpu.mode=host\n"));
+        } else {
+            assert!(cfg.contains("hw.gpu.mode=auto\n"));
+        }
     }
 
     #[test]

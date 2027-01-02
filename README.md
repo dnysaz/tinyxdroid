@@ -10,7 +10,7 @@ TinyXDroid is a small Rust launcher and orchestrator built on the official
 Hypervisor.framework on macOS) and the **Google APIs x86_64/arm64 Android 17 /
 API 37.2** system image.
 
-> **Status (v0.5.2):** Phase 0 is complete. The core has 48 passing tests
+> **Status (v0.5.3):** Phase 0 is complete. The core has 46 passing tests
 > (3 network/runtime tests are ignored by default).
 > `tinyxdroid.exe` is a PE32+ x64 GUI binary (about 4.5 MB) cross-compiled from
 > Linux with `cargo-xwin`. The macOS builds are produced by GitHub Actions for
@@ -38,7 +38,10 @@ API 37.2** system image.
 > QEMU2 launcher — `abi.type`/`hw.cpu.arch` must be `arm64`) and makes the
 > default profile lighter (720x1280 @ 320 dpi, 3 GB guest RAM, cameras and
 > audio always off) so Android boots and renders faster. Emulator spawn now
-> fails fast when the process exits early instead of waiting for the timeout.
+> fails fast when the process exits early instead of waiting for the timeout;
+> v0.5.3 forces the **host GPU** on Windows (`hw.gpu.mode=host` and `-gpu host`)
+> because `auto` can silently fall back to software rendering (lavapipe/
+> SwiftShader), which makes Windows boots and UI very slow even on fast GPUs.
 
 ---
 
@@ -124,10 +127,13 @@ to move the runtime folder on either platform.
 ## System requirements
 
 - **Windows 10/11 x64**, or **macOS 11+** on Intel x64 or Apple Silicon (arm64).
-- Hardware virtualization enabled: **Windows Hypervisor Platform** (WHPX) or the
-  **AEHD** driver on Windows, or **Hypervisor.framework** on macOS (enabled by
-  default on Intel Macs and Apple Silicon). Without it the emulator is very slow
-  or fails to start.
+- Hardware virtualization enabled: **Windows Hypervisor Platform** (WHPX) on
+  Windows (recommended; the AEHD driver is legacy), or **Hypervisor.framework**
+  on macOS (enabled by default on Intel Macs and Apple Silicon). Without it the
+  emulator is very slow or fails to start.
+- On Windows, v0.5.3+ forces the host GPU (`-gpu host`) so rendering does not
+  fall back to software. Set `TINYXDROID_GPU=auto` or `TINYXDROID_GPU=software`
+  before starting TinyXDroid if a broken GPU driver causes a black screen.
 - Host RAM ≥ 8 GB (16 GB recommended), free disk space ≥ 12 GB (about 10 GB
   extracted runtime; about 3 GB download).
 - **Lightweight profile (default):** the AVD uses a 720x1280 @ 320 dpi display
@@ -148,8 +154,14 @@ to move the runtime folder on either platform.
 - **First boot (cold boot):** Android 17 (API 37.2) with Google APIs usually
   takes 1–4 minutes, or 5–15 minutes when hardware acceleration is inactive.
   The log shows `Hardware acceleration: ...`; if acceleration is inactive,
-  enable **Windows Hypervisor Platform** (Windows Features → restart) or install
-  the **AEHD** driver on Windows and try again.
+  enable **Windows Hypervisor Platform** (Windows Features → restart) and make
+  sure AMD-V/SVM or VT-x is enabled in the BIOS.
+- **Windows is slower than macOS:** check `emulator.log` and `tinyxdroid.log`.
+  v0.5.3 logs `Graphics: host GPU forced (-gpu host)` and uses the real GPU
+  (for example an NVIDIA RTX card) instead of software rendering. If you still
+  see a software renderer (lavapipe/SwiftShader), update your GPU driver and set
+  `TINYXDROID_GPU=host` before launching. Also check that the log does not say
+  `WARNING: hardware acceleration is not active`.
 - Later boots use a **quickboot snapshot** (usually 5–20 seconds) when the
   emulator is stopped cleanly with the **Stop** button or `adb emu kill`. Do not
   kill it from Task Manager/Activity Monitor, or the snapshot is not saved.
@@ -320,6 +332,8 @@ cargo test --no-default-features https_download -- --ignored --nocapture
   mode so TinyXDroid can run on 8 GB laptops with a lighter Android profile.
   v0.5.2 fixes the Apple Silicon emulator launch (`arm64` AVD CPU arch), makes
   the default profile lighter and faster, and fails fast on emulator crashes.
+  v0.5.3 forces host GPU rendering on Windows so the emulator uses the real GPU
+  instead of falling back to slow software rendering.
 - **Phase 1 (in progress):** end-to-end testing on real Windows (WHPX/AEHD,
   runtime download, Android 17 boot, Open with `.apk`, window focus) and macOS
   (Hypervisor.framework, runtime download, APK launch), plus common APKs and one

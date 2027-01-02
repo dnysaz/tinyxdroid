@@ -144,6 +144,17 @@ impl<'a> Engine<'a> {
             ));
         }
 
+        // GPU: di Windows `auto` dapat memilih render software (lavapipe) walau
+        // GPU host ada; `host` memakai GPU asli dan jauh lebih cepat.
+        let gpu_mode = avd::gpu_mode();
+        if cfg!(windows) {
+            reporter.log(format!(
+                "Graphics: host GPU forced (-gpu {gpu_mode}) so rendering does not fall back to software."
+            ));
+        } else {
+            reporter.log(format!("Graphics: -gpu {gpu_mode}."));
+        }
+
         // Diagnostik akselerasi hardware: penyebab paling umum boot sangat lambat.
         match check_accel(&self.paths.emulator()) {
             Some(info) if info.ok => {
@@ -189,7 +200,7 @@ impl<'a> Engine<'a> {
             .arg("-port")
             .arg(EMULATOR_PORT.to_string())
             .arg("-gpu")
-            .arg("auto")
+            .arg(gpu_mode)
             .arg("-memory")
             .arg(profile.guest_ram_mb.to_string())
             .arg("-cores")
