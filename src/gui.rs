@@ -959,12 +959,6 @@ impl eframe::App for GuiApp {
                                 .color(light_green()),
                         );
                     });
-                    ui.label(
-                        muted(&format!(
-                            "Run Android apps (.apk) on {} — right-click an APK → Open with → TinyXDroid.",
-                            platform_name()
-                        )),
-                    );
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if primary_button(ui, "Settings", true) {
@@ -982,6 +976,15 @@ impl eframe::App for GuiApp {
                     }
                 });
             });
+            // Subtitle di bawah baris judul supaya tidak bertumpuk dengan
+            // tombol di kanan pada jendela sempit; di-wrap menjadi 2 baris.
+            ui.add(
+                egui::Label::new(muted(&format!(
+                    "Run Android apps (.apk) on {} — right-click an APK → Open with → TinyXDroid.",
+                    platform_name()
+                )))
+                .wrap(),
+            );
             ui.add_space(12.0);
 
             if let UpdateUi::Available(info) = &update {

@@ -10,7 +10,7 @@ TinyXDroid is a small Rust launcher and orchestrator built on the official
 Hypervisor.framework on macOS) and the **Google APIs x86_64/arm64 Android 17 /
 API 37.2** system image.
 
-> **Status (v0.6.0):** Phase 0 is complete. The core has 53 passing tests
+> **Status (v0.6.1):** Phase 0 is complete. The core has 53 passing tests
 > (3 network/runtime tests are ignored by default).
 > `tinyxdroid.exe` is a PE32+ x64 GUI binary (about 4.5 MB) cross-compiled from
 > Linux with `cargo-xwin`. The macOS builds are produced by GitHub Actions for
@@ -47,7 +47,9 @@ API 37.2** system image.
 > the new version, and reports an error in the UI if a step fails;
 > v0.6.0 adds a **Settings** menu for theme (dark/light), show/hide log panel,
 > audio output, microphone, cameras, orientation (portrait/landscape), resolution,
-> GPU mode, guest RAM, CPU cores, quickboot, and update check on startup.
+> GPU mode, guest RAM, CPU cores, quickboot, and update check on startup;
+> v0.6.1 moves the header subtitle below the title row so it no longer overlaps
+> the Settings / runtime folder / update buttons in narrow windows.
 
 ---
 
@@ -364,7 +366,8 @@ cargo test --no-default-features https_download -- --ignored --nocapture
   in-app updater so the new version is actually installed and restarted.
   v0.6.0 adds the in-app Settings menu with dark/light theme, log visibility,
   audio, microphone, camera, resolution, orientation, GPU, RAM/CPU and quickboot
-  controls saved to `state/settings.json`.
+  controls saved to `state/settings.json`. v0.6.1 fixes the header layout so
+  the subtitle wraps under the title instead of overlapping the top buttons.
 - **Phase 1 (in progress):** end-to-end testing on real Windows (WHPX/AEHD,
   runtime download, Android 17 boot, Open with `.apk`, window focus) and macOS
   (Hypervisor.framework, runtime download, APK launch), plus common APKs and one

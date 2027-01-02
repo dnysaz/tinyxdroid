@@ -1,6 +1,6 @@
 [package]
 name = "tinyxdroid"
-version = "0.6.0"
+version = "0.6.1"
 edition = "2021"
 description = "TinyXDroid — run Android apps (.apk) on Windows and macOS with one lightweight app"
 license = "GPL-3.0-only"

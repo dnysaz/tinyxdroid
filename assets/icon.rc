@@ -1,8 +1,8 @@
 1 ICON "icon.ico"
 
 1 VERSIONINFO
-FILEVERSION 0,6,0,0
-PRODUCTVERSION 0,6,0,0
+FILEVERSION 0,6,1,0
+PRODUCTVERSION 0,6,1,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x40004L
@@ -15,12 +15,12 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "TinyXDroid"
       VALUE "FileDescription", "TinyXDroid - Run Android apps (.apk) on Windows and macOS"
-      VALUE "FileVersion", "0.6.0"
+      VALUE "FileVersion", "0.6.1"
       VALUE "InternalName", "tinyxdroid"
       VALUE "LegalCopyright", "GPL-3.0-only"
       VALUE "OriginalFilename", "tinyxdroid.exe"
       VALUE "ProductName", "TinyXDroid"
-      VALUE "ProductVersion", "0.6.0"
+      VALUE "ProductVersion", "0.6.1"
     END
   END
   BLOCK "VarFileInfo"
