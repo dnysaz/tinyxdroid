@@ -119,14 +119,23 @@ impl<'a> Engine<'a> {
         avd::ensure_avd(self.paths)?;
         fs::create_dir_all(self.paths.logs())?;
 
-        let profile = avd::active_profile();
+        let settings = crate::settings::load(self.paths);
+        let profile = avd::effective_profile(&settings);
         let host_desc = profile
             .host_ram_mb
             .map(|mb| format!("{:.1} GB", mb as f32 / 1024.0))
             .unwrap_or_else(|| "unknown".to_string());
+        let devices = format!(
+            "audio {}, mic {}, cameras {}; orientation {}; quickboot {}",
+            if settings.audio_output { "on" } else { "off" },
+            if settings.audio_input { "on" } else { "off" },
+            if settings.camera_back || settings.camera_front { "on" } else { "off" },
+            if settings.orientation == crate::settings::Orientation::Landscape { "landscape" } else { "portrait" },
+            if settings.quickboot { "on" } else { "off" },
+        );
         if profile.low_memory {
             reporter.log(format!(
-                "Low-memory mode: host RAM is {host_desc}. Using {} MB guest RAM, {} CPU cores, {}x{} @ {} dpi; cameras and audio are off.",
+                "Low-memory mode: host RAM is {host_desc}. Using {} MB guest RAM, {} CPU cores, {}x{} @ {} dpi; {devices}.",
                 profile.guest_ram_mb,
                 profile.cores,
                 profile.lcd_width,
@@ -135,7 +144,7 @@ impl<'a> Engine<'a> {
             ));
         } else {
             reporter.log(format!(
-                "Lightweight profile: host RAM is {host_desc}; using {} MB guest RAM, {} CPU cores, {}x{} @ {} dpi; cameras and audio are off.",
+                "Lightweight profile: host RAM is {host_desc}; using {} MB guest RAM, {} CPU cores, {}x{} @ {} dpi; {devices}.",
                 profile.guest_ram_mb,
                 profile.cores,
                 profile.lcd_width,
@@ -146,7 +155,7 @@ impl<'a> Engine<'a> {
 
         // GPU: di Windows `auto` dapat memilih render software (lavapipe) walau
         // GPU host ada; `host` memakai GPU asli dan jauh lebih cepat.
-        let gpu_mode = avd::gpu_mode();
+        let gpu_mode = settings.gpu_arg();
         if cfg!(windows) {
             reporter.log(format!(
                 "Graphics: host GPU forced (-gpu {gpu_mode}) so rendering does not fall back to software."
@@ -210,8 +219,10 @@ impl<'a> Engine<'a> {
             .arg("-netdelay")
             .arg("none")
             .arg("-netspeed")
-            .arg("full")
-            .arg("-no-audio");
+            .arg("full");
+        if !settings.audio_output {
+            cmd.arg("-no-audio");
+        }
         cmd.current_dir(&self.paths.root)
             .env("ANDROID_SDK_ROOT", &self.paths.root)
             .env("ANDROID_HOME", &self.paths.root)

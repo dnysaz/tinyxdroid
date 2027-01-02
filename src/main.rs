@@ -15,6 +15,7 @@ mod install;
 mod manifest;
 mod paths;
 mod report;
+mod settings;
 #[cfg_attr(not(feature = "gui"), allow(dead_code))]
 mod update;
 mod util;

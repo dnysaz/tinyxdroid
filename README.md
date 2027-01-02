@@ -10,7 +10,7 @@ TinyXDroid is a small Rust launcher and orchestrator built on the official
 Hypervisor.framework on macOS) and the **Google APIs x86_64/arm64 Android 17 /
 API 37.2** system image.
 
-> **Status (v0.5.4):** Phase 0 is complete. The core has 46 passing tests
+> **Status (v0.6.0):** Phase 0 is complete. The core has 53 passing tests
 > (3 network/runtime tests are ignored by default).
 > `tinyxdroid.exe` is a PE32+ x64 GUI binary (about 4.5 MB) cross-compiled from
 > Linux with `cargo-xwin`. The macOS builds are produced by GitHub Actions for
@@ -44,7 +44,10 @@ API 37.2** system image.
 > SwiftShader), which makes Windows boots and UI very slow even on fast GPUs;
 > v0.5.4 fixes the Windows in-app update (it could close and silently leave the
 > old version in place). The updater now swaps the exe in-process and restarts
-> the new version, and reports an error in the UI if a step fails.
+> the new version, and reports an error in the UI if a step fails;
+> v0.6.0 adds a **Settings** menu for theme (dark/light), show/hide log panel,
+> audio output, microphone, cameras, orientation (portrait/landscape), resolution,
+> GPU mode, guest RAM, CPU cores, quickboot, and update check on startup.
 
 ---
 
@@ -107,6 +110,26 @@ The runtime is downloaded from `dl.google.com` to
   offers **Update / Reinstall** or opens the installed copy.
 - On macOS, the **Update now** button replaces the app bundle automatically.
 
+### Settings menu
+
+Click **Settings** in the main window to change the app and emulator options.
+Changes are saved to `state/settings.json` inside the runtime folder:
+
+- **Theme:** Dark or Light. Applies immediately.
+- **Show log panel:** show or hide the log card. Applies immediately.
+- **Check for updates when the app opens:** turn the startup update check on/off.
+- **Resolution:** 480×854, 720×1280 (default), 1080×1920, 1080×2400, 1440×2560.
+- **Orientation:** Portrait or Landscape.
+- **Audio & camera:** Speaker (audio output), Microphone (audio input), back and
+  front camera (emulated). Audio output is on by default in v0.6.0.
+- **Performance:** GPU mode (default, host, auto, software, SwiftShader, SwANGLE),
+  guest RAM (auto, 2048–4096 MB), CPU cores (auto, 2–8), quickboot snapshot.
+- **Reset to defaults** restores all options.
+
+Display, audio, camera and performance changes apply the next time Android is
+started (**Stop**, then **Start Android**). The runtime log still shows the same
+`Low-memory mode` or `Lightweight profile` line with the active values.
+
 ### CLI mode
 
 On Windows use `tinyxdroid.exe`; on macOS use
@@ -140,8 +163,9 @@ to move the runtime folder on either platform.
 - Host RAM ≥ 8 GB (16 GB recommended), free disk space ≥ 12 GB (about 10 GB
   extracted runtime; about 3 GB download).
 - **Lightweight profile (default):** the AVD uses a 720x1280 @ 320 dpi display
-  with cameras and audio off, and the emulator always runs with `-no-audio` so
-  boot and UI rendering are fast on any host. Hosts with ≤ 9 GiB RAM (8 GB
+  in portrait with cameras and microphone off. Speaker output is on by default
+  (v0.6.0+); when it is turned off in Settings the emulator runs with
+  `-no-audio`. Hosts with ≤ 9 GiB RAM (8 GB
   laptops) or undetected RAM use **low-memory mode**: 2048 MB guest RAM and 2 CPU
   cores; larger hosts use 3072 MB guest RAM and up to 4 CPU cores. The log shows
   `Low-memory mode:` or `Lightweight profile:` with the active numbers.
@@ -338,6 +362,9 @@ cargo test --no-default-features https_download -- --ignored --nocapture
   v0.5.3 forces host GPU rendering on Windows so the emulator uses the real GPU
   instead of falling back to slow software rendering. v0.5.4 fixes the Windows
   in-app updater so the new version is actually installed and restarted.
+  v0.6.0 adds the in-app Settings menu with dark/light theme, log visibility,
+  audio, microphone, camera, resolution, orientation, GPU, RAM/CPU and quickboot
+  controls saved to `state/settings.json`.
 - **Phase 1 (in progress):** end-to-end testing on real Windows (WHPX/AEHD,
   runtime download, Android 17 boot, Open with `.apk`, window focus) and macOS
   (Hypervisor.framework, runtime download, APK launch), plus common APKs and one

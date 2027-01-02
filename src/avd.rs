@@ -4,9 +4,11 @@
 //! - `avd/tinyxdroid.ini`   → menunjuk ke folder `.avd`
 //! - `avd/tinyxdroid.avd/config.ini` → konfigurasi perangkat keras
 //!
-//! Profil perangkat keras dioptimalkan untuk boot & render yang cepat: layar
-//! 720x1280 @ 320 dpi, kamera dan audio mati, dan RAM guest menyesuaikan RAM
-//! host (2 GB pada laptop 8 GB, 3 GB pada host lebih besar).
+//! Profil perangkat keras default dioptimalkan untuk boot & render yang cepat:
+//! layar 720x1280 @ 320 dpi, kamera mati, dan RAM guest menyesuaikan RAM host
+//! (2 GB pada laptop 8 GB, 3 GB pada host lebih besar). Pengaturan pengguna di
+//! `settings.rs` (resolusi, orientasi, audio, kamera, RAM, core, GPU, quickboot)
+//! menimpa profil ini saat `config.ini` dibuat.
 
 use std::fs;
 use std::path::Path;
@@ -68,10 +70,9 @@ pub fn host_ram_bytes() -> Option<u64> {
 
 /// Hitung profil AVD ringan dari total RAM host dan jumlah CPU.
 ///
-/// Layar 720x1280 @ 320 dpi dipakai untuk semua host: ~2x lebih sedikit piksel
+/// Layar 720x1280 @ 320 dpi dipakai sebagai default: ~2x lebih sedikit piksel
 /// yang dirender daripada 1080x1920 @ 420 dpi, jadi boot dan UI jauh lebih
-/// responsif. Kamera (virtualscene/emulated) dan audio selalu mati karena
-/// virtualscene camera memakan CPU/GPU cukup besar.
+/// responsif. Kamera default mati; pengguna bisa menyalakannya di Settings.
 ///
 /// - Host ≤ 9 GiB (laptop 8 GB) atau RAM tidak terdeteksi: 2048 MB, 2 core.
 /// - Host lebih besar: 3072 MB, hingga 4 core.
@@ -103,33 +104,49 @@ pub fn active_profile() -> AvdProfile {
     profile_for(host_ram_bytes(), cpus)
 }
 
-/// Mode GPU default untuk emulator.
-///
-/// Di Windows, `auto` bisa memilih renderer software (lavapipe/SwiftShader)
-/// walau GPU host (mis. NVIDIA RTX) tersedia, sehingga boot dan UI sangat
-/// lambat. Paksa `host` agar GPU asli dipakai. Platform lain tetap `auto`.
-pub fn gpu_mode() -> &'static str {
-    if let Ok(value) = std::env::var("TINYXDROID_GPU") {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "host" => return "host",
-            "auto" => return "auto",
-            "software" => return "software",
-            "swiftshader" => return "swiftshader",
-            "swangle" => return "swangle",
-            _ => {}
-        }
+/// Profil AVD efektif: profil host ditimpa oleh pengaturan pengguna (resolusi,
+/// orientasi, RAM guest, jumlah core).
+pub fn effective_profile(settings: &crate::settings::Settings) -> AvdProfile {
+    let mut profile = active_profile();
+    let (w, h, d) = settings.dimensions();
+    profile.lcd_width = w;
+    profile.lcd_height = h;
+    profile.lcd_density = d;
+    if settings.guest_ram_mb > 0 {
+        profile.guest_ram_mb = settings.guest_ram_mb;
     }
-    if cfg!(windows) {
-        "host"
-    } else {
-        "auto"
+    if settings.cores > 0 {
+        profile.cores = settings.cores;
     }
+    profile
 }
 
-/// Isi `config.ini` AVD. Dipisah supaya gampang dites.
+/// Isi `config.ini` AVD memakai pengaturan tersimpan. Dipisah supaya gampang
+/// dites.
 pub fn config_ini(paths: &Paths) -> String {
-    let profile = active_profile();
+    let settings = crate::settings::load(paths);
+    let profile = effective_profile(&settings);
+    config_ini_for(paths, &settings, &profile)
+}
+
+/// Isi `config.ini` AVD untuk pengaturan dan profil tertentu.
+pub fn config_ini_for(
+    paths: &Paths,
+    settings: &crate::settings::Settings,
+    profile: &AvdProfile,
+) -> String {
     let sysdir = format!("{}/", paths.system_image_rel());
+    let yes_no = |b: bool| if b { "yes" } else { "no" };
+    let camera = |on: bool| if on { "emulated" } else { "none" };
+    let orientation = match settings.orientation {
+        crate::settings::Orientation::Portrait => "portrait",
+        crate::settings::Orientation::Landscape => "landscape",
+    };
+    let fastboot = if settings.quickboot {
+        "fastboot.forceColdBoot=no\nfastboot.forceFastBoot=yes"
+    } else {
+        "fastboot.forceColdBoot=yes\nfastboot.forceFastBoot=no"
+    };
 
     format!(
         "AvdId={AVD_NAME}\n\
@@ -140,20 +157,21 @@ pub fn config_ini(paths: &Paths) -> String {
          disk.dataPartition.size=6G\n\
          fastboot.chosenSnapshotFile=\n\
          fastboot.forceChosenSnapshotBoot=no\n\
-         fastboot.forceColdBoot=no\n\
-         fastboot.forceFastBoot=yes\n\
+         {fastboot}\n\
          hw.accelerometer=yes\n\
          hw.arc=false\n\
-         hw.audioInput=no\n\
+         hw.audioInput={audio_input}\n\
+         hw.audioOutput={audio_output}\n\
          hw.battery=yes\n\
-         hw.camera.back=none\n\
-         hw.camera.front=none\n\
+         hw.camera.back={camera_back}\n\
+         hw.camera.front={camera_front}\n\
          hw.cpu.arch={cpu_arch}\n\
          hw.cpu.ncore={cores}\n\
          hw.dPad=no\n\
          hw.gps=yes\n\
          hw.gpu.enabled=yes\n\
          hw.gpu.mode={gpu_mode}\n\
+         hw.initialOrientation={orientation}\n\
          hw.keyboard=yes\n\
          hw.lcd.density={density}\n\
          hw.lcd.height={height}\n\
@@ -177,7 +195,13 @@ pub fn config_ini(paths: &Paths) -> String {
         cpu_arch = crate::paths::AVD_CPU_ARCH,
         tag = crate::paths::SYSTEM_IMAGE_TAG,
         sysdir = sysdir,
-        gpu_mode = gpu_mode(),
+        gpu_mode = settings.gpu_arg(),
+        audio_input = yes_no(settings.audio_input),
+        audio_output = yes_no(settings.audio_output),
+        camera_back = camera(settings.camera_back),
+        camera_front = camera(settings.camera_front),
+        orientation = orientation,
+        fastboot = fastboot,
         cores = profile.cores,
         density = profile.lcd_density,
         width = profile.lcd_width,
@@ -286,6 +310,51 @@ mod tests {
         assert!(cfg.contains("hw.camera.back=none\n"));
         assert!(cfg.contains("hw.camera.front=none\n"));
         assert!(cfg.contains("hw.audioInput=no\n"));
+    }
+
+    #[test]
+    fn settings_override_audio_camera_orientation_and_quickboot() {
+        let p = Paths::with_root("/tmp/txd");
+        let mut s = crate::settings::Settings::default();
+        s.audio_output = true;
+        s.audio_input = true;
+        s.camera_back = true;
+        s.orientation = crate::settings::Orientation::Landscape;
+        s.resolution = 2;
+        s.quickboot = false;
+        s.guest_ram_mb = 4096;
+        s.cores = 6;
+        let profile = effective_profile(&s);
+        let cfg = config_ini_for(&p, &s, &profile);
+        assert!(cfg.contains("hw.audioInput=yes\n"));
+        assert!(cfg.contains("hw.audioOutput=yes\n"));
+        assert!(cfg.contains("hw.camera.back=emulated\n"));
+        assert!(cfg.contains("hw.camera.front=none\n"));
+        assert!(cfg.contains("hw.initialOrientation=landscape\n"));
+        assert!(cfg.contains("hw.lcd.width=1920\n"));
+        assert!(cfg.contains("hw.lcd.height=1080\n"));
+        assert!(cfg.contains("skin.name=1920x1080\n"));
+        assert!(cfg.contains("fastboot.forceColdBoot=yes\n"));
+        assert!(cfg.contains("fastboot.forceFastBoot=no\n"));
+        assert!(cfg.contains("hw.ramSize=4096\n"));
+        assert!(cfg.contains("hw.cpu.ncore=6\n"));
+    }
+
+    #[test]
+    fn config_uses_saved_settings_file() {
+        let dir = std::env::temp_dir().join(format!("tinyxdroid-avd-settings-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let p = Paths::with_root(&dir);
+        let mut s = crate::settings::Settings::default();
+        s.orientation = crate::settings::Orientation::Landscape;
+        s.audio_output = false;
+        crate::settings::save(&p, &s).unwrap();
+        let cfg = config_ini(&p);
+        assert!(cfg.contains("hw.initialOrientation=landscape\n"));
+        assert!(cfg.contains("hw.lcd.width=1280\n"));
+        assert!(cfg.contains("hw.lcd.height=720\n"));
+        assert!(cfg.contains("hw.audioOutput=no\n"));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

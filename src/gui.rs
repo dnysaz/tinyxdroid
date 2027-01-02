@@ -19,27 +19,114 @@ use crate::engine::Engine;
 use crate::install::{self, InstallOptions};
 use crate::paths::Paths;
 use crate::report::{EngineStatus, Event, Progress, Reporter};
+use crate::settings::{
+    self, GpuMode, Orientation, Settings, Theme, CORE_CHOICES, RAM_CHOICES, RESOLUTIONS,
+};
 use crate::update::{self, UpdateInfo};
 use crate::util::{human_bytes, open_folder, platform_name};
 
 const LOG_LIMIT: usize = 500;
 const MONITOR_INTERVAL: Duration = Duration::from_millis(3000);
 
-// Palet: Gray 900 + hijau muda.
-const GRAY_900: egui::Color32 = egui::Color32::from_rgb(0x21, 0x21, 0x21);
-const GRAY_850: egui::Color32 = egui::Color32::from_rgb(0x27, 0x27, 0x27);
-const GRAY_800: egui::Color32 = egui::Color32::from_rgb(0x30, 0x30, 0x30);
-const GRAY_700: egui::Color32 = egui::Color32::from_rgb(0x42, 0x42, 0x42);
-const LIGHT_GREEN: egui::Color32 = egui::Color32::from_rgb(0xB9, 0xF6, 0xCA);
-const GREEN: egui::Color32 = egui::Color32::from_rgb(0x81, 0xC7, 0x84);
-const PROGRESS_GREEN: egui::Color32 = egui::Color32::from_rgb(0x2E, 0x7D, 0x32);
-const GREEN_TEXT: egui::Color32 = egui::Color32::from_rgb(0x0E, 0x2A, 0x1A);
-const TEXT: egui::Color32 = egui::Color32::from_rgb(0xF2, 0xF5, 0xF2);
-const MUTED: egui::Color32 = egui::Color32::from_rgb(0xA8, 0xB2, 0xAC);
-const WARN: egui::Color32 = egui::Color32::from_rgb(0xFF, 0xCC, 0x80);
-const ERROR: egui::Color32 = egui::Color32::from_rgb(0xEF, 0x9A, 0x9A);
-const DANGER_BG: egui::Color32 = egui::Color32::from_rgb(0x5A, 0x24, 0x24);
-const DANGER_BORDER: egui::Color32 = egui::Color32::from_rgb(0x8A, 0x38, 0x38);
+// Palet: tema gelap (Gray 900 + hijau muda) dan tema terang.
+#[derive(Clone, Copy)]
+struct Palette {
+    background: egui::Color32,
+    card: egui::Color32,
+    control: egui::Color32,
+    border: egui::Color32,
+    accent: egui::Color32,
+    green: egui::Color32,
+    progress: egui::Color32,
+    on_accent: egui::Color32,
+    text: egui::Color32,
+    muted: egui::Color32,
+    warn: egui::Color32,
+    error: egui::Color32,
+    danger_bg: egui::Color32,
+    danger_border: egui::Color32,
+    extreme_bg: egui::Color32,
+    hover_bg: egui::Color32,
+    active_bg: egui::Color32,
+    selection_bg: egui::Color32,
+    disabled_fill: egui::Color32,
+    disabled_danger: egui::Color32,
+    banner_bg: egui::Color32,
+}
+
+const DARK: Palette = Palette {
+    background: egui::Color32::from_rgb(0x21, 0x21, 0x21),
+    card: egui::Color32::from_rgb(0x27, 0x27, 0x27),
+    control: egui::Color32::from_rgb(0x30, 0x30, 0x30),
+    border: egui::Color32::from_rgb(0x42, 0x42, 0x42),
+    accent: egui::Color32::from_rgb(0xB9, 0xF6, 0xCA),
+    green: egui::Color32::from_rgb(0x81, 0xC7, 0x84),
+    progress: egui::Color32::from_rgb(0x2E, 0x7D, 0x32),
+    on_accent: egui::Color32::from_rgb(0x0E, 0x2A, 0x1A),
+    text: egui::Color32::from_rgb(0xF2, 0xF5, 0xF2),
+    muted: egui::Color32::from_rgb(0xA8, 0xB2, 0xAC),
+    warn: egui::Color32::from_rgb(0xFF, 0xCC, 0x80),
+    error: egui::Color32::from_rgb(0xEF, 0x9A, 0x9A),
+    danger_bg: egui::Color32::from_rgb(0x5A, 0x24, 0x24),
+    danger_border: egui::Color32::from_rgb(0x8A, 0x38, 0x38),
+    extreme_bg: egui::Color32::from_rgb(0x18, 0x18, 0x18),
+    hover_bg: egui::Color32::from_rgb(0x3A, 0x4A, 0x40),
+    active_bg: egui::Color32::from_rgb(0x2F, 0x4D, 0x3B),
+    selection_bg: egui::Color32::from_rgb(0x38, 0x5A, 0x45),
+    disabled_fill: egui::Color32::from_rgb(0x3D, 0x4A, 0x41),
+    disabled_danger: egui::Color32::from_rgb(0x3A, 0x2A, 0x2A),
+    banner_bg: egui::Color32::from_rgb(0x23, 0x38, 0x2B),
+};
+
+const LIGHT: Palette = Palette {
+    background: egui::Color32::from_rgb(0xF4, 0xF6, 0xF4),
+    card: egui::Color32::from_rgb(0xFF, 0xFF, 0xFF),
+    control: egui::Color32::from_rgb(0xE7, 0xEC, 0xE7),
+    border: egui::Color32::from_rgb(0xC4, 0xCE, 0xC5),
+    accent: egui::Color32::from_rgb(0x1B, 0x6E, 0x35),
+    green: egui::Color32::from_rgb(0x2E, 0x7D, 0x32),
+    progress: egui::Color32::from_rgb(0x2E, 0x7D, 0x32),
+    on_accent: egui::Color32::from_rgb(0xFF, 0xFF, 0xFF),
+    text: egui::Color32::from_rgb(0x1B, 0x21, 0x1C),
+    muted: egui::Color32::from_rgb(0x5A, 0x64, 0x5E),
+    warn: egui::Color32::from_rgb(0x8A, 0x5A, 0x00),
+    error: egui::Color32::from_rgb(0xB3, 0x26, 0x1E),
+    danger_bg: egui::Color32::from_rgb(0xFC, 0xE8, 0xE8),
+    danger_border: egui::Color32::from_rgb(0xE0, 0xA0, 0xA0),
+    extreme_bg: egui::Color32::from_rgb(0xEE, 0xF2, 0xEE),
+    hover_bg: egui::Color32::from_rgb(0xD8, 0xEB, 0xDC),
+    active_bg: egui::Color32::from_rgb(0xC2, 0xE2, 0xCB),
+    selection_bg: egui::Color32::from_rgb(0xC8, 0xE6, 0xD0),
+    disabled_fill: egui::Color32::from_rgb(0xD5, 0xDC, 0xD6),
+    disabled_danger: egui::Color32::from_rgb(0xF3, 0xDD, 0xDD),
+    banner_bg: egui::Color32::from_rgb(0xE3, 0xF3, 0xE7),
+};
+
+static LIGHT_THEME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn pal() -> Palette {
+    if LIGHT_THEME.load(std::sync::atomic::Ordering::Relaxed) {
+        LIGHT
+    } else {
+        DARK
+    }
+}
+
+fn gray_900() -> egui::Color32 { pal().background }
+fn gray_850() -> egui::Color32 { pal().card }
+fn gray_800() -> egui::Color32 { pal().control }
+fn gray_700() -> egui::Color32 { pal().border }
+fn light_green() -> egui::Color32 { pal().accent }
+fn green() -> egui::Color32 { pal().green }
+fn progress_green() -> egui::Color32 { pal().progress }
+fn green_text() -> egui::Color32 { pal().on_accent }
+fn text() -> egui::Color32 { pal().text }
+fn muted_c() -> egui::Color32 { pal().muted }
+fn warn() -> egui::Color32 { pal().warn }
+fn err_color() -> egui::Color32 { pal().error }
+fn danger_bg() -> egui::Color32 { pal().danger_bg }
+fn danger_border() -> egui::Color32 { pal().danger_border }
+fn banner_bg() -> egui::Color32 { pal().banner_bg }
 
 const LOGO_RGBA: &[u8] = include_bytes!("../assets/icon-128.rgba");
 const LOGO_SIZE: u32 = 128;
@@ -60,23 +147,28 @@ fn load_logo(ctx: &egui::Context) -> egui::TextureHandle {
     ctx.load_texture("tinyxdroid-logo", image, egui::TextureOptions::LINEAR)
 }
 
-fn apply_theme(ctx: &egui::Context) {
-    let mut v = egui::Visuals::dark();
+fn apply_theme(ctx: &egui::Context, dark: bool) {
+    LIGHT_THEME.store(!dark, std::sync::atomic::Ordering::Relaxed);
+    let mut v = if dark {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    };
 
-    v.override_text_color = Some(TEXT);
-    v.panel_fill = GRAY_900;
-    v.window_fill = GRAY_900;
-    v.faint_bg_color = GRAY_850;
-    v.extreme_bg_color = egui::Color32::from_rgb(0x18, 0x18, 0x18);
-    v.code_bg_color = GRAY_850;
-    v.window_stroke = egui::Stroke::new(1.0_f32, GRAY_700);
+    v.override_text_color = Some(text());
+    v.panel_fill = gray_900();
+    v.window_fill = gray_900();
+    v.faint_bg_color = gray_850();
+    v.extreme_bg_color = pal().extreme_bg;
+    v.code_bg_color = gray_850();
+    v.window_stroke = egui::Stroke::new(1.0_f32, gray_700());
     v.window_corner_radius = egui::CornerRadius::same(12);
     v.menu_corner_radius = egui::CornerRadius::same(8);
-    v.hyperlink_color = LIGHT_GREEN;
-    v.warn_fg_color = WARN;
-    v.error_fg_color = ERROR;
-    v.selection.bg_fill = egui::Color32::from_rgb(0x38, 0x5A, 0x45);
-    v.selection.stroke = egui::Stroke::new(1.0_f32, LIGHT_GREEN);
+    v.hyperlink_color = light_green();
+    v.warn_fg_color = warn();
+    v.error_fg_color = err_color();
+    v.selection.bg_fill = pal().selection_bg;
+    v.selection.stroke = egui::Stroke::new(1.0_f32, light_green());
 
     let radius = egui::CornerRadius::same(8);
     let make = |bg_fill: egui::Color32,
@@ -95,28 +187,28 @@ fn apply_theme(ctx: &egui::Context) {
     };
 
     v.widgets.noninteractive = make(
-        GRAY_900,
-        GRAY_900,
-        egui::Stroke::new(1.0_f32, GRAY_700),
-        egui::Stroke::new(1.0_f32, TEXT),
+        gray_900(),
+        gray_900(),
+        egui::Stroke::new(1.0_f32, gray_700()),
+        egui::Stroke::new(1.0_f32, text()),
     );
     v.widgets.inactive = make(
-        GRAY_800,
-        GRAY_800,
-        egui::Stroke::new(1.0_f32, GRAY_700),
-        egui::Stroke::new(1.0_f32, TEXT),
+        gray_800(),
+        gray_800(),
+        egui::Stroke::new(1.0_f32, gray_700()),
+        egui::Stroke::new(1.0_f32, text()),
     );
     v.widgets.hovered = make(
-        GRAY_700,
-        egui::Color32::from_rgb(0x3A, 0x4A, 0x40),
-        egui::Stroke::new(1.0_f32, LIGHT_GREEN),
-        egui::Stroke::new(1.0_f32, LIGHT_GREEN),
+        gray_700(),
+        pal().hover_bg,
+        egui::Stroke::new(1.0_f32, light_green()),
+        egui::Stroke::new(1.0_f32, light_green()),
     );
     v.widgets.active = make(
-        GREEN,
-        egui::Color32::from_rgb(0x2F, 0x4D, 0x3B),
-        egui::Stroke::new(1.0_f32, LIGHT_GREEN),
-        egui::Stroke::new(1.0_f32, TEXT),
+        green(),
+        pal().active_bg,
+        egui::Stroke::new(1.0_f32, light_green()),
+        egui::Stroke::new(1.0_f32, text()),
     );
     v.widgets.open = v.widgets.hovered;
 
@@ -140,8 +232,8 @@ fn show_logo(ui: &mut egui::Ui, logo: &egui::TextureHandle, size: f32) {
 
 fn card_frame() -> egui::Frame {
     egui::Frame::new()
-        .fill(GRAY_850)
-        .stroke(egui::Stroke::new(1.0_f32, GRAY_700))
+        .fill(gray_850())
+        .stroke(egui::Stroke::new(1.0_f32, gray_700()))
         .corner_radius(egui::CornerRadius::same(12))
         .inner_margin(egui::Margin::same(14))
 }
@@ -149,15 +241,15 @@ fn card_frame() -> egui::Frame {
 fn primary_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> bool {
     let (fill, stroke, text) = if enabled {
         (
-            LIGHT_GREEN,
-            egui::Stroke::new(1.0_f32, LIGHT_GREEN),
-            GREEN_TEXT,
+            light_green(),
+            egui::Stroke::new(1.0_f32, light_green()),
+            green_text(),
         )
     } else {
         (
-            egui::Color32::from_rgb(0x3D, 0x4A, 0x41),
-            egui::Stroke::new(1.0_f32, GRAY_700),
-            MUTED,
+            pal().disabled_fill,
+            egui::Stroke::new(1.0_f32, gray_700()),
+            muted_c(),
         )
     };
     ui.add_enabled(
@@ -172,12 +264,12 @@ fn primary_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> bool {
 }
 
 fn secondary_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> bool {
-    let text = if enabled { TEXT } else { MUTED };
+    let text = if enabled { text() } else { muted_c() };
     ui.add_enabled(
         enabled,
         egui::Button::new(egui::RichText::new(label).color(text))
-            .fill(GRAY_800)
-            .stroke(egui::Stroke::new(1.0_f32, GRAY_700))
+            .fill(gray_800())
+            .stroke(egui::Stroke::new(1.0_f32, gray_700()))
             .corner_radius(8)
             .min_size(egui::vec2(104.0, 36.0)),
     )
@@ -186,12 +278,12 @@ fn secondary_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> bool {
 
 fn danger_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> bool {
     let (fill, stroke, text) = if enabled {
-        (DANGER_BG, egui::Stroke::new(1.0_f32, DANGER_BORDER), ERROR)
+        (danger_bg(), egui::Stroke::new(1.0_f32, danger_border()), err_color())
     } else {
         (
-            egui::Color32::from_rgb(0x3A, 0x2A, 0x2A),
-            egui::Stroke::new(1.0_f32, GRAY_700),
-            MUTED,
+            pal().disabled_danger,
+            egui::Stroke::new(1.0_f32, gray_700()),
+            muted_c(),
         )
     };
     ui.add_enabled(
@@ -218,7 +310,7 @@ fn draw_check(painter: &egui::Painter, center: egui::Pos2, color: egui::Color32,
 }
 
 fn muted(text: &str) -> egui::RichText {
-    egui::RichText::new(text).color(MUTED)
+    egui::RichText::new(text).color(muted_c())
 }
 
 // ---------------------------------------------------------------------------
@@ -280,11 +372,14 @@ struct GuiApp {
     ctx: egui::Context,
     logo: egui::TextureHandle,
     first_frame: bool,
+    settings: Settings,
+    settings_open: bool,
 }
 
 impl GuiApp {
     fn new(cc: &eframe::CreationContext<'_>, paths: Paths, initial_apk: Option<PathBuf>) -> Self {
-        apply_theme(&cc.egui_ctx);
+        let settings = settings::load(&paths);
+        apply_theme(&cc.egui_ctx, !settings.is_light());
         let ctx = cc.egui_ctx.clone();
         let logo = load_logo(&ctx);
 
@@ -313,7 +408,7 @@ impl GuiApp {
         }
 
         // Cek update terbaru di GitHub saat aplikasi dibuka.
-        {
+        if settings.auto_check_updates {
             let shared = shared.clone();
             let ctx = ctx.clone();
             std::thread::spawn(move || {
@@ -332,6 +427,8 @@ impl GuiApp {
             ctx,
             logo,
             first_frame: true,
+            settings,
+            settings_open: false,
         }
     }
 
@@ -496,6 +593,304 @@ impl GuiApp {
         });
     }
 
+    fn settings_window(&mut self, ctx: &egui::Context) {
+        if !self.settings_open {
+            return;
+        }
+        let mut open = true;
+        let mut changed = false;
+        let mut theme_changed = false;
+        let mut reset = false;
+        let mut stop_requested = false;
+        let engine_running = matches!(
+            self.shared.lock().unwrap().engine,
+            EngineStatus::Running { .. } | EngineStatus::Booting { .. }
+        );
+
+        egui::Window::new("Settings")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(true)
+            .default_width(480.0)
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical()
+                    .max_height(520.0)
+                    .auto_shrink([false; 2])
+                    .show(ui, |ui| {
+                        ui.label(
+                            egui::RichText::new("Appearance")
+                                .strong()
+                                .color(light_green()),
+                        );
+                        ui.horizontal(|ui| {
+                            ui.label("Theme:");
+                            egui::ComboBox::from_id_salt("settings_theme")
+                                .selected_text(match self.settings.theme {
+                                    Theme::Dark => "Dark",
+                                    Theme::Light => "Light",
+                                })
+                                .show_ui(ui, |ui| {
+                                    if ui
+                                        .selectable_value(
+                                            &mut self.settings.theme,
+                                            Theme::Dark,
+                                            "Dark",
+                                        )
+                                        .changed()
+                                    {
+                                        changed = true;
+                                        theme_changed = true;
+                                    }
+                                    if ui
+                                        .selectable_value(
+                                            &mut self.settings.theme,
+                                            Theme::Light,
+                                            "Light",
+                                        )
+                                        .changed()
+                                    {
+                                        changed = true;
+                                        theme_changed = true;
+                                    }
+                                });
+                        });
+                        if ui
+                            .checkbox(&mut self.settings.show_logs, "Show log panel")
+                            .changed()
+                        {
+                            changed = true;
+                        }
+                        if ui
+                            .checkbox(
+                                &mut self.settings.auto_check_updates,
+                                "Check for updates when the app opens",
+                            )
+                            .changed()
+                        {
+                            changed = true;
+                        }
+
+                        ui.add_space(8.0);
+                        ui.separator();
+                        ui.label(
+                            egui::RichText::new("Display & device")
+                                .strong()
+                                .color(light_green()),
+                        );
+                        ui.horizontal(|ui| {
+                            ui.label("Resolution:");
+                            let mut resolution = self.settings.resolution;
+                            egui::ComboBox::from_id_salt("settings_resolution")
+                                .selected_text(self.settings.resolution_label())
+                                .show_ui(ui, |ui| {
+                                    for (i, r) in RESOLUTIONS.iter().enumerate() {
+                                        if ui
+                                            .selectable_value(&mut resolution, i as u32, r.3)
+                                            .changed()
+                                        {
+                                            changed = true;
+                                        }
+                                    }
+                                });
+                            self.settings.resolution = resolution;
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("Orientation:");
+                            if ui
+                                .radio_value(
+                                    &mut self.settings.orientation,
+                                    Orientation::Portrait,
+                                    "Portrait",
+                                )
+                                .changed()
+                            {
+                                changed = true;
+                            }
+                            if ui
+                                .radio_value(
+                                    &mut self.settings.orientation,
+                                    Orientation::Landscape,
+                                    "Landscape",
+                                )
+                                .changed()
+                            {
+                                changed = true;
+                            }
+                        });
+                        let (w, h, dpi) = self.settings.dimensions();
+                        ui.label(muted(&format!(
+                            "Active display: {w} × {h} @ {dpi} dpi"
+                        )));
+
+                        ui.add_space(8.0);
+                        ui.separator();
+                        ui.label(
+                            egui::RichText::new("Audio & camera")
+                                .strong()
+                                .color(light_green()),
+                        );
+                        if ui
+                            .checkbox(&mut self.settings.audio_output, "Speaker (audio output)")
+                            .changed()
+                        {
+                            changed = true;
+                        }
+                        if ui
+                            .checkbox(&mut self.settings.audio_input, "Microphone (audio input)")
+                            .changed()
+                        {
+                            changed = true;
+                        }
+                        if ui
+                            .checkbox(
+                                &mut self.settings.camera_back,
+                                "Back camera (emulated)",
+                            )
+                            .changed()
+                        {
+                            changed = true;
+                        }
+                        if ui
+                            .checkbox(
+                                &mut self.settings.camera_front,
+                                "Front camera (emulated)",
+                            )
+                            .changed()
+                        {
+                            changed = true;
+                        }
+
+                        ui.add_space(8.0);
+                        ui.separator();
+                        ui.label(
+                            egui::RichText::new("Performance")
+                                .strong()
+                                .color(light_green()),
+                        );
+                        ui.horizontal(|ui| {
+                            ui.label("Graphics (GPU):");
+                            let names = [
+                                (GpuMode::Default, "Default"),
+                                (GpuMode::Host, "Host GPU"),
+                                (GpuMode::Auto, "Auto"),
+                                (GpuMode::Software, "Software"),
+                                (GpuMode::SwiftShader, "SwiftShader"),
+                                (GpuMode::Swangle, "SwANGLE"),
+                            ];
+                            let current = names
+                                .iter()
+                                .find(|(g, _)| *g == self.settings.gpu)
+                                .map(|(_, n)| *n)
+                                .unwrap_or("Default");
+                            egui::ComboBox::from_id_salt("settings_gpu")
+                                .selected_text(current)
+                                .show_ui(ui, |ui| {
+                                    for (value, name) in names {
+                                        if ui
+                                            .selectable_value(&mut self.settings.gpu, value, name)
+                                            .changed()
+                                        {
+                                            changed = true;
+                                        }
+                                    }
+                                });
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("Guest RAM:");
+                            let current = RAM_CHOICES
+                                .iter()
+                                .find(|(v, _)| *v == self.settings.guest_ram_mb)
+                                .map(|(_, n)| *n)
+                                .unwrap_or("Auto (from host RAM)");
+                            egui::ComboBox::from_id_salt("settings_ram")
+                                .selected_text(current)
+                                .show_ui(ui, |ui| {
+                                    for (value, name) in RAM_CHOICES {
+                                        if ui
+                                            .selectable_value(
+                                                &mut self.settings.guest_ram_mb,
+                                                *value,
+                                                *name,
+                                            )
+                                            .changed()
+                                        {
+                                            changed = true;
+                                        }
+                                    }
+                                });
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("CPU cores:");
+                            let current = CORE_CHOICES
+                                .iter()
+                                .find(|(v, _)| *v == self.settings.cores)
+                                .map(|(_, n)| *n)
+                                .unwrap_or("Auto (from host CPU)");
+                            egui::ComboBox::from_id_salt("settings_cores")
+                                .selected_text(current)
+                                .show_ui(ui, |ui| {
+                                    for (value, name) in CORE_CHOICES {
+                                        if ui
+                                            .selectable_value(
+                                                &mut self.settings.cores,
+                                                *value,
+                                                *name,
+                                            )
+                                            .changed()
+                                        {
+                                            changed = true;
+                                        }
+                                    }
+                                });
+                        });
+                        if ui
+                            .checkbox(
+                                &mut self.settings.quickboot,
+                                "Quickboot snapshot (faster restart)",
+                            )
+                            .changed()
+                        {
+                            changed = true;
+                        }
+
+                        ui.add_space(10.0);
+                        ui.label(muted(
+                            "Display, audio, camera and performance settings apply after Stop then Start Android. Theme, log panel and update check apply immediately.",
+                        ));
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            if secondary_button(ui, "Reset to defaults", true) {
+                                reset = true;
+                            }
+                            if engine_running
+                                && secondary_button(ui, "Stop Android", true)
+                            {
+                                stop_requested = true;
+                            }
+                        });
+                    });
+            });
+
+        if !open {
+            self.settings_open = false;
+        }
+        if reset {
+            self.settings = Settings::default();
+            changed = true;
+            theme_changed = true;
+        }
+        if changed {
+            let _ = settings::save(&self.paths, &self.settings);
+            if theme_changed {
+                apply_theme(ctx, !self.settings.is_light());
+            }
+            ctx.request_repaint();
+        }
+        if stop_requested {
+            self.stop_engine();
+        }
+    }
+
     fn first_frame_setup(&mut self) {
         // Daftarkan ulang asosiasi tiap start supaya path exe selalu benar.
         let rep = self.reporter();
@@ -545,7 +940,7 @@ impl eframe::App for GuiApp {
         };
 
         let panel = egui::Frame::new()
-            .fill(GRAY_900)
+            .fill(gray_900())
             .inner_margin(egui::Margin::same(20));
         egui::CentralPanel::default().frame(panel).show(ctx, |ui| {
             ui.horizontal(|ui| {
@@ -556,12 +951,12 @@ impl eframe::App for GuiApp {
                             egui::RichText::new("TinyXDroid")
                                 .size(24.0)
                                 .strong()
-                                .color(TEXT),
+                                .color(text()),
                         );
                         ui.label(
                             egui::RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
                                 .size(12.0)
-                                .color(LIGHT_GREEN),
+                                .color(light_green()),
                         );
                     });
                     ui.label(
@@ -572,6 +967,9 @@ impl eframe::App for GuiApp {
                     );
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if primary_button(ui, "Settings", true) {
+                        self.settings_open = true;
+                    }
                     if secondary_button(ui, "Open runtime folder", true) {
                         open_folder(&self.paths.root);
                     }
@@ -589,8 +987,8 @@ impl eframe::App for GuiApp {
             if let UpdateUi::Available(info) = &update {
                 let mut start_update = false;
                 egui::Frame::new()
-                    .fill(egui::Color32::from_rgb(0x23, 0x38, 0x2B))
-                    .stroke(egui::Stroke::new(1.0_f32, GREEN))
+                    .fill(banner_bg())
+                    .stroke(egui::Stroke::new(1.0_f32, green()))
                     .corner_radius(egui::CornerRadius::same(10))
                     .inner_margin(egui::Margin::same(12))
                     .show(ui, |ui| {
@@ -603,7 +1001,7 @@ impl eframe::App for GuiApp {
                                         info.version
                                     ))
                                     .strong()
-                                    .color(LIGHT_GREEN),
+                                    .color(light_green()),
                                 );
                                 ui.label(muted(
                                     "A new version was published on GitHub. The update replaces this app automatically — no uninstall needed.",
@@ -633,10 +1031,10 @@ impl eframe::App for GuiApp {
                     .show(ui, |ui| {
                         ui.label(muted("Runtime:"));
                         if runtime_ready {
-                            ui.colored_label(LIGHT_GREEN, "Installed");
+                            ui.colored_label(light_green(), "Installed");
                         } else {
                             ui.colored_label(
-                                WARN,
+                                warn(),
                                 "Not installed (~3 GB download on first run)",
                             );
                         }
@@ -645,10 +1043,10 @@ impl eframe::App for GuiApp {
                         ui.label(muted("Android:"));
                         match &engine {
                             EngineStatus::Running { serial } => {
-                                ui.colored_label(LIGHT_GREEN, format!("Running ({serial})"));
+                                ui.colored_label(light_green(), format!("Running ({serial})"));
                             }
                             EngineStatus::Booting { serial } => {
-                                ui.colored_label(WARN, format!("Booting ({serial})"));
+                                ui.colored_label(warn(), format!("Booting ({serial})"));
                             }
                             EngineStatus::Stopped => {
                                 ui.label("Stopped");
@@ -662,22 +1060,22 @@ impl eframe::App for GuiApp {
                                 ui.label("Not checked");
                             }
                             UpdateUi::Checking => {
-                                ui.colored_label(LIGHT_GREEN, "Checking...");
+                                ui.colored_label(light_green(), "Checking...");
                             }
                             UpdateUi::UpToDate => {
                                 ui.colored_label(
-                                    LIGHT_GREEN,
+                                    light_green(),
                                     format!("Up to date (v{})", env!("CARGO_PKG_VERSION")),
                                 );
                             }
                             UpdateUi::Available(info) => {
                                 ui.colored_label(
-                                    LIGHT_GREEN,
+                                    light_green(),
                                     format!("v{} is available", info.version),
                                 );
                             }
                             UpdateUi::Failed(err) => {
-                                ui.colored_label(WARN, "Could not check for updates")
+                                ui.colored_label(warn(), "Could not check for updates")
                                     .on_hover_text(err);
                             }
                         }
@@ -722,7 +1120,7 @@ impl eframe::App for GuiApp {
                         let frac = (p.done as f32 / p.total as f32).clamp(0.0, 1.0);
                         ui.add(
                             egui::ProgressBar::new(frac)
-                                .fill(PROGRESS_GREEN)
+                                .fill(progress_green())
                                 .animate(true)
                                 .text(format!(
                                     "{} — {} / {} ({}%)",
@@ -735,7 +1133,7 @@ impl eframe::App for GuiApp {
                     } else {
                         ui.add(
                             egui::ProgressBar::new(0.0)
-                                .fill(PROGRESS_GREEN)
+                                .fill(progress_green())
                                 .animate(true)
                                 .text(p.label.clone()),
                         );
@@ -746,38 +1144,42 @@ impl eframe::App for GuiApp {
             if !status_line.is_empty() {
                 ui.add_space(8.0);
                 let status_color = if status_line.starts_with("ERROR") {
-                    ERROR
+                    err_color()
                 } else {
-                    TEXT
+                    text()
                 };
                 ui.colored_label(status_color, egui::RichText::new(&status_line).strong());
             }
 
             ui.add_space(10.0);
-            card_frame().show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.label(egui::RichText::new("Log").strong().color(LIGHT_GREEN));
-                ui.add_space(4.0);
-                let log_height = (ui.available_height() - 8.0).max(120.0);
-                egui::ScrollArea::vertical()
-                    .max_height(log_height)
-                    .auto_shrink([false; 2])
-                    .stick_to_bottom(true)
-                    .show(ui, |ui| {
-                        if logs.is_empty() {
-                            ui.colored_label(MUTED, "No log entries yet.");
-                        }
-                        for line in &logs {
-                            ui.label(
-                                egui::RichText::new(line)
-                                    .monospace()
-                                    .size(12.0)
-                                    .color(TEXT),
-                            );
-                        }
-                    });
-            });
+            if self.settings.show_logs {
+                card_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(egui::RichText::new("Log").strong().color(light_green()));
+                    ui.add_space(4.0);
+                    let log_height = (ui.available_height() - 8.0).max(120.0);
+                    egui::ScrollArea::vertical()
+                        .max_height(log_height)
+                        .auto_shrink([false; 2])
+                        .stick_to_bottom(true)
+                        .show(ui, |ui| {
+                            if logs.is_empty() {
+                                ui.colored_label(muted_c(), "No log entries yet.");
+                            }
+                            for line in &logs {
+                                ui.label(
+                                    egui::RichText::new(line)
+                                        .monospace()
+                                        .size(12.0)
+                                        .color(text()),
+                                );
+                            }
+                        });
+                });
+            }
         });
+
+        self.settings_window(ctx);
     }
 }
 
@@ -909,7 +1311,7 @@ impl InstallerApp {
         source_exe: PathBuf,
         initial_apk: Option<PathBuf>,
     ) -> Self {
-        apply_theme(ctx);
+        apply_theme(ctx, true);
         let logo = load_logo(ctx);
         Self {
             source_exe,
@@ -1042,7 +1444,7 @@ impl InstallerApp {
                         egui::RichText::new("Install TinyXDroid")
                             .size(24.0)
                             .strong()
-                            .color(TEXT),
+                            .color(text()),
                     );
                     ui.label(muted(&format!(
                         "Version {} — no administrator rights required",
@@ -1078,9 +1480,9 @@ impl InstallerApp {
                         egui::vec2(18.0, 22.0),
                         egui::Sense::hover(),
                     );
-                    ui.painter().circle_filled(rect.center(), 4.0, LIGHT_GREEN);
+                    ui.painter().circle_filled(rect.center(), 4.0, light_green());
                     ui.vertical(|ui| {
-                        ui.label(egui::RichText::new(title).strong().color(TEXT));
+                        ui.label(egui::RichText::new(title).strong().color(text()));
                         ui.label(muted(desc).size(12.0));
                     });
                 });
@@ -1091,8 +1493,8 @@ impl InstallerApp {
             ui.add_space(10.0);
             let ver = install::installed_version().unwrap_or_else(|| "?".into());
             egui::Frame::new()
-                .fill(egui::Color32::from_rgb(0x23, 0x38, 0x2B))
-                .stroke(egui::Stroke::new(1.0_f32, GREEN))
+                .fill(banner_bg())
+                .stroke(egui::Stroke::new(1.0_f32, green()))
                 .corner_radius(egui::CornerRadius::same(10))
                 .inner_margin(egui::Margin::same(12))
                 .show(ui, |ui| {
@@ -1103,7 +1505,7 @@ impl InstallerApp {
                                 "TinyXDroid v{ver} is already installed"
                             ))
                             .strong()
-                            .color(LIGHT_GREEN),
+                            .color(light_green()),
                         );
                         ui.with_layout(
                             egui::Layout::right_to_left(egui::Align::Center),
@@ -1128,7 +1530,7 @@ impl InstallerApp {
             egui::RichText::new("Choose installation options")
                 .size(21.0)
                 .strong()
-                .color(TEXT),
+                .color(text()),
         );
         ui.label(muted("Select what TinyXDroid should add to Windows."));
         ui.add_space(8.0);
@@ -1154,7 +1556,7 @@ impl InstallerApp {
 
         card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(egui::RichText::new("Android runtime (~3 GB)").strong().color(TEXT));
+            ui.label(egui::RichText::new("Android runtime (~3 GB)").strong().color(text()));
             ui.add_space(2.0);
             ui.radio_value(
                 &mut self.download_now,
@@ -1182,7 +1584,7 @@ impl InstallerApp {
                 ui.label(
                     egui::RichText::new(install::install_dir().display().to_string())
                         .monospace()
-                        .color(LIGHT_GREEN),
+                        .color(light_green()),
                 );
             });
             ui.add_space(4.0);
@@ -1204,7 +1606,7 @@ impl InstallerApp {
                     egui::RichText::new("Installing TinyXDroid…")
                         .size(21.0)
                         .strong()
-                        .color(LIGHT_GREEN),
+                        .color(light_green()),
                 );
                 ui.add_space(4.0);
                 ui.label(muted(
@@ -1228,7 +1630,7 @@ impl InstallerApp {
                     egui::RichText::new("Downloading Android runtime…")
                         .size(21.0)
                         .strong()
-                        .color(LIGHT_GREEN),
+                        .color(light_green()),
                 );
                 ui.add_space(4.0);
                 ui.label(muted(
@@ -1242,7 +1644,7 @@ impl InstallerApp {
                         let frac = (p.done as f32 / p.total as f32).clamp(0.0, 1.0);
                         ui.add(
                             egui::ProgressBar::new(frac)
-                                .fill(PROGRESS_GREEN)
+                                .fill(progress_green())
                                 .animate(true)
                                 .text(format!(
                                     "{} — {} / {} ({}%)",
@@ -1255,7 +1657,7 @@ impl InstallerApp {
                     } else {
                         ui.add(
                             egui::ProgressBar::new(0.0)
-                                .fill(PROGRESS_GREEN)
+                                .fill(progress_green())
                                 .animate(true)
                                 .text(p.label),
                         );
@@ -1263,7 +1665,7 @@ impl InstallerApp {
                 } else {
                     ui.add(
                         egui::ProgressBar::new(0.0)
-                            .fill(PROGRESS_GREEN)
+                            .fill(progress_green())
                             .animate(true)
                             .text("Preparing download..."),
                     );
@@ -1294,14 +1696,14 @@ impl InstallerApp {
                     egui::vec2(64.0, 64.0),
                     egui::Sense::hover(),
                 );
-                ui.painter().circle_filled(rect.center(), 30.0, LIGHT_GREEN);
-                draw_check(ui.painter(), rect.center(), GREEN_TEXT, 2.2);
+                ui.painter().circle_filled(rect.center(), 30.0, light_green());
+                draw_check(ui.painter(), rect.center(), green_text(), 2.2);
                 ui.add_space(10.0);
                 ui.label(
                     egui::RichText::new("Installation complete")
                         .size(23.0)
                         .strong()
-                        .color(TEXT),
+                        .color(text()),
                 );
                 ui.add_space(2.0);
                 ui.label(muted(&format!(
@@ -1312,7 +1714,7 @@ impl InstallerApp {
                 ui.label(
                     egui::RichText::new(dir.display().to_string())
                         .monospace()
-                        .color(LIGHT_GREEN),
+                        .color(light_green()),
                 );
             });
             ui.add_space(14.0);
@@ -1342,7 +1744,7 @@ impl InstallerApp {
                         egui::vec2(20.0, 20.0),
                         egui::Sense::hover(),
                     );
-                    draw_check(ui.painter(), rect.center(), LIGHT_GREEN, 1.0);
+                    draw_check(ui.painter(), rect.center(), light_green(), 1.0);
                     ui.label(label);
                 });
             }
@@ -1368,7 +1770,7 @@ impl InstallerApp {
                 egui::RichText::new("Installation failed")
                     .size(21.0)
                     .strong()
-                    .color(ERROR),
+                    .color(err_color()),
             );
             ui.add_space(6.0);
             ui.label(
@@ -1452,12 +1854,12 @@ fn wizard_header(
                     egui::RichText::new("TinyXDroid")
                         .size(21.0)
                         .strong()
-                        .color(TEXT),
+                        .color(text()),
                 );
                 ui.label(
                     egui::RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
                         .size(12.0)
-                        .color(LIGHT_GREEN),
+                        .color(light_green()),
                 );
             });
             ui.label(muted(subtitle).size(12.0));
@@ -1479,35 +1881,35 @@ fn step_indicator(ui: &mut egui::Ui, current: usize) {
             let (rect, _) =
                 ui.allocate_exact_size(egui::vec2(26.0, 26.0), egui::Sense::hover());
             let center = rect.center();
-            let fill = if active || done { LIGHT_GREEN } else { GRAY_800 };
+            let fill = if active || done { light_green() } else { gray_800() };
             let stroke = if active {
-                egui::Stroke::new(2.0_f32, LIGHT_GREEN)
+                egui::Stroke::new(2.0_f32, light_green())
             } else {
-                egui::Stroke::new(1.0_f32, GRAY_700)
+                egui::Stroke::new(1.0_f32, gray_700())
             };
             ui.painter().circle(center, 12.0, fill, stroke);
             if done {
-                draw_check(ui.painter(), center, GREEN_TEXT, 0.85);
+                draw_check(ui.painter(), center, green_text(), 0.85);
             } else {
                 ui.painter().text(
                     center,
                     egui::Align2::CENTER_CENTER,
                     format!("{}", i + 1),
                     egui::FontId::proportional(13.0),
-                    if active { GREEN_TEXT } else { MUTED },
+                    if active { green_text() } else { muted_c() },
                 );
             }
             let color = if active {
-                LIGHT_GREEN
+                light_green()
             } else if done {
-                TEXT
+                text()
             } else {
-                MUTED
+                muted_c()
             };
             ui.label(egui::RichText::new(*name).size(13.0).color(color));
             if i + 1 < steps.len() {
                 ui.add_space(6.0);
-                ui.label(egui::RichText::new("—").color(GRAY_700));
+                ui.label(egui::RichText::new("—").color(gray_700()));
                 ui.add_space(6.0);
             }
         }
@@ -1517,7 +1919,7 @@ fn step_indicator(ui: &mut egui::Ui, current: usize) {
 fn option_card(ui: &mut egui::Ui, value: &mut bool, title: &str, desc: &str) {
     card_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.checkbox(value, egui::RichText::new(title).strong().color(TEXT));
+        ui.checkbox(value, egui::RichText::new(title).strong().color(text()));
         ui.add_space(2.0);
         ui.horizontal(|ui| {
             ui.add_space(26.0);
@@ -1559,7 +1961,7 @@ impl InstallerApp {
         // Footer is a real bottom panel on the context, so it always stays
         // visible and the page body above it gets the remaining height and scrolls.
         if !matches!(page, InstallerPage::Installing | InstallerPage::Downloading) {
-            let footer_frame = egui::Frame::new().fill(GRAY_900).inner_margin(egui::Margin {
+            let footer_frame = egui::Frame::new().fill(gray_900()).inner_margin(egui::Margin {
                 left: 22,
                 right: 22,
                 top: 8,
@@ -1578,7 +1980,7 @@ impl InstallerApp {
                 });
         }
         let panel = egui::Frame::new()
-            .fill(GRAY_900)
+            .fill(gray_900())
             .inner_margin(egui::Margin::same(22));
         egui::CentralPanel::default().frame(panel).show(ctx, |ui| {
             egui::ScrollArea::vertical()
@@ -1630,7 +2032,7 @@ pub fn run_uninstaller(paths: Paths) -> anyhow::Result<()> {
         "Uninstall TinyXDroid",
         options,
         Box::new(move |cc| {
-            apply_theme(&cc.egui_ctx);
+            apply_theme(&cc.egui_ctx, true);
             let logo = load_logo(&cc.egui_ctx);
             Ok(Box::new(UninstallerApp {
                 paths,
@@ -1685,7 +2087,7 @@ impl eframe::App for UninstallerApp {
             ctx.request_repaint_after(Duration::from_millis(120));
         }
         let panel = egui::Frame::new()
-            .fill(GRAY_900)
+            .fill(gray_900())
             .inner_margin(egui::Margin::same(22));
         egui::CentralPanel::default().frame(panel).show(ctx, |ui| {
             ui.horizontal(|ui| {
@@ -1695,7 +2097,7 @@ impl eframe::App for UninstallerApp {
                         egui::RichText::new("Uninstall TinyXDroid")
                             .size(21.0)
                             .strong()
-                            .color(TEXT),
+                            .color(text()),
                     );
                     ui.label(
                         muted(if cfg!(target_os = "macos") {
@@ -1720,14 +2122,14 @@ impl eframe::App for UninstallerApp {
                             egui::vec2(58.0, 58.0),
                             egui::Sense::hover(),
                         );
-                        ui.painter().circle_filled(rect.center(), 27.0, LIGHT_GREEN);
-                        draw_check(ui.painter(), rect.center(), GREEN_TEXT, 2.0);
+                        ui.painter().circle_filled(rect.center(), 27.0, light_green());
+                        draw_check(ui.painter(), rect.center(), green_text(), 2.0);
                         ui.add_space(10.0);
                         ui.label(
                             egui::RichText::new("TinyXDroid was uninstalled")
                                 .size(20.0)
                                 .strong()
-                                .color(TEXT),
+                                .color(text()),
                         );
                         ui.add_space(4.0);
                         ui.label(if cfg!(target_os = "macos") {
@@ -1764,7 +2166,7 @@ impl eframe::App for UninstallerApp {
                             egui::RichText::new("Removing TinyXDroid…")
                                 .size(19.0)
                                 .strong()
-                                .color(LIGHT_GREEN),
+                                .color(light_green()),
                         );
                         ui.label(muted(
                             "Stopping the emulator/adb and deleting files...",
@@ -1777,13 +2179,13 @@ impl eframe::App for UninstallerApp {
 
             if let Some(err) = &self.error {
                 egui::Frame::new()
-                    .fill(DANGER_BG)
-                    .stroke(egui::Stroke::new(1.0_f32, DANGER_BORDER))
+                    .fill(danger_bg())
+                    .stroke(egui::Stroke::new(1.0_f32, danger_border()))
                     .corner_radius(egui::CornerRadius::same(10))
                     .inner_margin(egui::Margin::same(12))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.colored_label(ERROR, err);
+                        ui.colored_label(err_color(), err);
                     });
                 ui.add_space(8.0);
             }
