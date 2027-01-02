@@ -255,6 +255,9 @@ impl UiState {
 }
 
 pub fn run(paths: Paths, initial_apk: Option<PathBuf>) -> anyhow::Result<()> {
+    if let Ok(exe) = std::env::current_exe() {
+        update::cleanup_leftovers(&exe);
+    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([860.0, 640.0])

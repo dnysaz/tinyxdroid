@@ -8,7 +8,7 @@
 
 use std::fs::{self, File};
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
@@ -170,44 +170,80 @@ pub fn staged_path(target_exe: &Path) -> std::path::PathBuf {
     }
 }
 
+/// Path exe lama (hasil rename exe yang sedang berjalan) di Windows.
+#[cfg(windows)]
+fn old_exe_path(target_exe: &Path) -> std::path::PathBuf {
+    target_exe.with_file_name("tinyxdroid.old.exe")
+}
+
+/// Hapus sisa file update di folder exe (best-effort). Dipanggil saat app
+/// mulai. Exe lama yang masih dipetakan proses sebelumnya dihapus ulang
+/// setelah beberapa saat.
+pub fn cleanup_leftovers(target_exe: &Path) {
+    #[cfg(windows)]
+    {
+        let old = old_exe_path(target_exe);
+        if old.exists() && fs::remove_file(&old).is_err() {
+            std::thread::spawn(move || {
+                for _ in 0..20 {
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                    if fs::remove_file(&old).is_ok() {
+                        break;
+                    }
+                }
+            });
+        }
+        let staged = staged_path(target_exe);
+        let _ = fs::remove_file(staged);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = target_exe;
+    }
+}
+
 /// Ganti exe yang sedang berjalan dengan file hasil unduhan lalu jalankan
 /// ulang. Di Windows, proses yang sedang berjalan tidak bisa ditimpa, jadi
-/// skrip PowerShell menunggu PID ini selesai lebih dulu.
+/// exe lama di-rename dulu (Windows mengizinkan rename exe yang berjalan),
+/// file baru ditulis ke path asli, lalu exe baru dijalankan. Semua langkah
+/// dilakukan di proses ini supaya kegagalan muncul sebagai error di UI,
+/// bukan gagal diam-diam di helper PowerShell tersembunyi.
 pub fn apply_and_restart(staged: &Path, target_exe: &Path) -> Result<()> {
     #[cfg(windows)]
     {
-        let ps = format!(
-            "$ErrorActionPreference = 'Stop'; \
-             Wait-Process -Id {} -ErrorAction SilentlyContinue; \
-             Start-Sleep -Milliseconds 500; \
-             Copy-Item -LiteralPath {} -Destination {} -Force; \
-             Remove-Item -LiteralPath {} -Force -ErrorAction SilentlyContinue; \
-             Start-Process -FilePath {}",
-            std::process::id(),
-            ps_quote(&staged.display().to_string()),
-            ps_quote(&target_exe.display().to_string()),
-            ps_quote(&staged.display().to_string()),
-            ps_quote(&target_exe.display().to_string()),
-        );
-        let mut cmd = crate::util::hidden_command("powershell.exe");
-        cmd.args([
-            "-NoProfile",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-WindowStyle",
-            "Hidden",
-            "-Command",
-            &ps,
-        ])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
         use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
         const DETACHED_PROCESS: u32 = 0x0000_0008;
-        cmd.creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS);
-        cmd.spawn()
-            .context("could not start the update helper")?;
+
+        let old = old_exe_path(target_exe);
+        let _ = fs::remove_file(&old);
+
+        if let Err(rename_err) = fs::rename(target_exe, &old) {
+            return apply_with_helper(staged, target_exe, &format!("{rename_err}"));
+        }
+
+        if let Err(copy_err) = swap_in_staged(staged, target_exe) {
+            let _ = fs::remove_file(target_exe);
+            let _ = fs::rename(&old, target_exe);
+            return Err(copy_err)
+                .with_context(|| format!("could not replace {}", target_exe.display()));
+        }
+
+        let mut cmd = std::process::Command::new(target_exe);
+        if let Some(dir) = target_exe.parent() {
+            cmd.current_dir(dir);
+        }
+        cmd.stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .creation_flags(CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS);
+        if let Err(e) = cmd.spawn() {
+            let _ = fs::remove_file(target_exe);
+            let _ = fs::rename(&old, target_exe);
+            return Err(e).context("the update was copied but the new TinyXDroid could not start");
+        }
+        // Exe lama masih dipakai proses ini sampai keluar; bersihkan best-effort.
+        let _ = fs::remove_file(&old);
         Ok(())
     }
     #[cfg(target_os = "macos")]
@@ -272,6 +308,103 @@ open {app}
         let _ = (staged, target_exe);
         bail!("self-update is only supported on Windows and macOS")
     }
+}
+
+/// Salin exe hasil unduhan ke path asli, pastikan ukurannya sama, lalu hapus
+/// file sementara.
+#[cfg(windows)]
+fn swap_in_staged(staged: &Path, target_exe: &Path) -> Result<()> {
+    let expected = fs::metadata(staged)
+        .with_context(|| format!("downloaded update is missing: {}", staged.display()))?
+        .len();
+    if expected < 1_000_000 {
+        bail!("downloaded update is too small ({expected} bytes)");
+    }
+    fs::copy(staged, target_exe).with_context(|| {
+        format!(
+            "could not copy {} to {}",
+            staged.display(),
+            target_exe.display()
+        )
+    })?;
+    let got = fs::metadata(target_exe).map(|m| m.len()).unwrap_or(0);
+    if got != expected {
+        let _ = fs::remove_file(target_exe);
+        bail!("update copy is incomplete: got {got} bytes, expected {expected} bytes");
+    }
+    let _ = fs::remove_file(staged);
+    Ok(())
+}
+
+/// Cadangan bila exe tidak bisa di-rename (mis. izin folder): skrip PowerShell
+/// menunggu proses ini keluar, menyalin ulang dengan retry, lalu menjalankan
+/// exe baru. Kegagalan ditulis ke `tinyxdroid-update.log` di folder exe.
+#[cfg(windows)]
+fn apply_with_helper(staged: &Path, target_exe: &Path, reason: &str) -> Result<()> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+
+    let workdir = target_exe
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let log = workdir.join("tinyxdroid-update.log");
+    let script_path = std::env::temp_dir().join(format!(
+        "tinyxdroid-update-{}.ps1",
+        std::process::id()
+    ));
+    let script = format!(
+        r#"$ErrorActionPreference = 'Stop'
+$log = {log}
+"In-place replace failed ({reason}); using helper for PID {pid}." | Out-File -LiteralPath $log -Encoding UTF8
+try {{
+  Wait-Process -Id {pid} -ErrorAction SilentlyContinue
+  $ok = $false
+  for ($i = 0; $i -lt 60; $i++) {{
+    Start-Sleep -Milliseconds 500
+    try {{
+      Copy-Item -LiteralPath {staged} -Destination {target} -Force
+      if ((Get-Item -LiteralPath {target}).Length -eq (Get-Item -LiteralPath {staged}).Length) {{ $ok = $true; break }}
+    }} catch {{ }}
+  }}
+  if (-not $ok) {{ throw 'could not replace the executable (file is locked or permission denied)' }}
+  Remove-Item -LiteralPath {staged} -Force -ErrorAction SilentlyContinue
+  Start-Process -FilePath {target} -WorkingDirectory {workdir}
+  'Update applied.' | Out-File -LiteralPath $log -Encoding UTF8 -Append
+}} catch {{
+  $_ | Out-String | Out-File -LiteralPath $log -Encoding UTF8 -Append
+  exit 1
+}}
+"#,
+        log = ps_quote(&log.to_string_lossy()),
+        reason = reason.replace('\'', "''").replace(['\r', '\n'], " "),
+        pid = std::process::id(),
+        staged = ps_quote(&staged.to_string_lossy()),
+        target = ps_quote(&target_exe.to_string_lossy()),
+        workdir = ps_quote(&workdir.to_string_lossy()),
+    );
+    fs::write(&script_path, script)
+        .with_context(|| format!("could not write {}", script_path.display()))?;
+
+    let mut cmd = std::process::Command::new("powershell.exe");
+    cmd.args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-WindowStyle",
+        "Hidden",
+        "-File",
+    ])
+    .arg(&script_path)
+    .stdin(std::process::Stdio::null())
+    .stdout(std::process::Stdio::null())
+    .stderr(std::process::Stdio::null())
+    .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
+    cmd.spawn()
+        .context("could not start the update helper")?;
+    Ok(())
 }
 
 #[cfg_attr(not(any(windows, test)), allow(dead_code))]

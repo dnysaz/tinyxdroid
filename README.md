@@ -10,7 +10,7 @@ TinyXDroid is a small Rust launcher and orchestrator built on the official
 Hypervisor.framework on macOS) and the **Google APIs x86_64/arm64 Android 17 /
 API 37.2** system image.
 
-> **Status (v0.5.3):** Phase 0 is complete. The core has 46 passing tests
+> **Status (v0.5.4):** Phase 0 is complete. The core has 46 passing tests
 > (3 network/runtime tests are ignored by default).
 > `tinyxdroid.exe` is a PE32+ x64 GUI binary (about 4.5 MB) cross-compiled from
 > Linux with `cargo-xwin`. The macOS builds are produced by GitHub Actions for
@@ -41,7 +41,10 @@ API 37.2** system image.
 > fails fast when the process exits early instead of waiting for the timeout;
 > v0.5.3 forces the **host GPU** on Windows (`hw.gpu.mode=host` and `-gpu host`)
 > because `auto` can silently fall back to software rendering (lavapipe/
-> SwiftShader), which makes Windows boots and UI very slow even on fast GPUs.
+> SwiftShader), which makes Windows boots and UI very slow even on fast GPUs;
+> v0.5.4 fixes the Windows in-app update (it could close and silently leave the
+> old version in place). The updater now swaps the exe in-process and restarts
+> the new version, and reports an error in the UI if a step fails.
 
 ---
 
@@ -333,7 +336,8 @@ cargo test --no-default-features https_download -- --ignored --nocapture
   v0.5.2 fixes the Apple Silicon emulator launch (`arm64` AVD CPU arch), makes
   the default profile lighter and faster, and fails fast on emulator crashes.
   v0.5.3 forces host GPU rendering on Windows so the emulator uses the real GPU
-  instead of falling back to slow software rendering.
+  instead of falling back to slow software rendering. v0.5.4 fixes the Windows
+  in-app updater so the new version is actually installed and restarted.
 - **Phase 1 (in progress):** end-to-end testing on real Windows (WHPX/AEHD,
   runtime download, Android 17 boot, Open with `.apk`, window focus) and macOS
   (Hypervisor.framework, runtime download, APK launch), plus common APKs and one
